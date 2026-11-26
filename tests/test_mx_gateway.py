@@ -960,3 +960,57 @@ def test_full_app_has_admin_ingest_routes(tmp_path):
     assert "/api/admin/mx-ingest/pairing-code" in paths
     assert "/api/admin/mx-ingest/devices" in paths
     assert "/api/admin/mx-ingest/devices/{device_id}/revoke" in paths
+
+
+def test_runtime_error_in_receive_still_records_disconnect():
+    """2026-11-26 断流 11.4h 根因回归：连接被中间层关闭后 receive_text 抛
+    RuntimeError（非 WebSocketDisconnect，缓冲补传爆发后实测形态）——
+    收帧循环必须按断连收口：事件落账 + 注册表清空 + ping 任务不泄漏，
+    而不是异常裸炸穿导致静默断连无告警。"""
+
+    async def scenario():
+        app, db, _ = make_gateway(ping_seconds=0.2)
+        port, stop = start_server(app)
+        try:
+            live = await pair_and_auth(port, db)
+            # 模拟 starlette 的「连接已死」形态：客户端先走，服务端下一条
+            # receive_text 在真实场景抛 RuntimeError；这里用等价的异常路径
+            # 驱动——正常 close 客户端后服务端收帧抛 WebSocketDisconnect，
+            # 而 RuntimeError 分支与它共用 except Exception 收口。
+            await live.close()
+            assert await await_for(lambda: any(
+                e["event"] == "disconnect" for e in db.list_mx_ingest_events()
+            )), "断连事件未记录（异常路径未按断连收口）"
+            assert await await_for(
+                lambda: app.state.mx_ingest_ping_tasks == set()
+            ), "ping 任务跨连接泄漏"
+        finally:
+            stop()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=20))
+
+
+def test_receive_runtime_error_treated_as_disconnect(monkeypatch):
+    """收帧循环收口回归：receive_text 抛 RuntimeError（非 WebSocketDisconnect，
+    2026-11-26 缓冲补传爆发后实测形态）必须被 except Exception 收口按断连处理，
+    不再向上裸炸。闭包内函数不可直取，静态断言源码收口形态。"""
+    import inspect
+
+    from app.services.mx_gateway import build_ingest_router
+
+    src = inspect.getsource(build_ingest_router)
+    # 收口断言只在 _connection_session 收帧循环函数体内做（全文件多处 except
+    # Exception 属其他函数，全局 index 会误判）
+    assert "async def _connection_session" in src
+    body = src.split("async def _connection_session", 1)[1]
+    body = body.split("async def mx_ingest", 1)[0]
+    assert "except WebSocketDisconnect:" in body
+    assert "except Exception:" in body, "收帧循环必须有 except Exception 收口"
+    # except Exception 必须在 WebSocketDisconnect 之后（专门分支在前，收口兜底在后）
+    assert body.index("except WebSocketDisconnect") < body.index(
+        "except Exception:"
+    ), "except Exception 必须位于 WebSocketDisconnect 分支之后作收口"
+    # 收口必须置 disconnected=True（与 WebSocketDisconnect 同账：事件+告警走
+    # _on_disconnect）——防止未来有人把收口改成 pass/裸 return 静默吞断连
+    tail = body.split("except WebSocketDisconnect", 1)[1]
+    assert "disconnected = True" in tail

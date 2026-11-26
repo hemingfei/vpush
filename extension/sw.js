@@ -304,6 +304,14 @@ async function connectGateway() {
       reportLifecycle("disconnect", `code=${ev.code}`).then(async () => {
         await connState.bump();
         await scheduleReconnect(await connState.penaltyMs());
+        await kickReconnect("onclose");
+      }).catch(async () => {
+        // 2026-11-26 断流 11.4h 根因补口：reportLifecycle 走 send()，断连期间
+        // 帧进缓冲；若该链路抛错（storage 异常等），旧代码 bump+排程整段跳过
+        // ——重连账目永久冻结（attempts=1 实锤）。bump/排程必须无条件落地。
+        await connState.bump();
+        await scheduleReconnect(await connState.penaltyMs());
+        await kickReconnect("onclose-error-path");
       });
     });
   };
@@ -556,6 +564,23 @@ chrome.debugger.onDetach.addListener(async (source, reason) => {
 
 // ---------- SW 保活 + 唤醒重挂（story 20） + 退避重连敲门 ----------
 
+// 重连兜底第二路（2026-11-26 断流 11.4h 根治面）：onAlarm 监听器在 SW 长存后
+// 会进入「alarm 在响、监听器不跑」的僵尸态（11-19/11-26 两次实锤，attempts 冻结
+// + 手动 fire alarm 无反应）。chrome.storage.onChanged 是与 alarms 完全独立的
+// 事件面：send() 断线缓冲 push 时必然触发（mx_buffer 变更），监听器由浏览器
+// 事件分发驱动，不依赖同一个可能装死的回调链。收到 buffer 增长且当前无活连接
+// → 敲一次重连（门控仍在 connState.acquire，不会硬轰）。为防本监听器也装死后
+// 无触发源，kickReconnect 每次调用都会顺带续期一个 5min 的保底 alarm。
+async function kickReconnect(reason) {
+  if (!ws || ws.readyState > 1) {
+    console.warn("[mx] reconnect kick:", reason);
+    connectGateway();
+  }
+  await chrome.alarms.create(RECONNECT_ALARM_NAME, {
+    when: Date.now() + 5 * 60 * 1000,
+  });
+}
+
 chrome.alarms.create(ALARM_NAME, { periodInMinutes: ALARM_PERIOD_MIN });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== ALARM_NAME && alarm.name !== RECONNECT_ALARM_NAME) return;
@@ -598,6 +623,14 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     }
     if (!ws || ws.readyState > 1) connectGateway();
   });
+});
+
+// storage 兜底路径（见 kickReconnect 注释）：断线时每条入缓冲的帧都是一次
+// 「该重连了」的自检机会——不依赖 onAlarm。已连接时 rawSend 成功不进缓冲，
+// 该监听器静默（零开销）。
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes.mx_buffer) return;
+  kickReconnect("buffer-grew");
 });
 
 // ---------- 启动面 ----------

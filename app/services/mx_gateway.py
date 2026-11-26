@@ -620,6 +620,17 @@ def build_ingest_router(
                 await gateway.handle_envelope(ws, device, envelope)
         except WebSocketDisconnect:
             disconnected = True
+        except Exception:
+            # 2026-11-26 断流 11.4h 根因补口：starlette 在连接已死时 receive_text
+            # 抛 RuntimeError('WebSocket is not connected…')（非 WebSocketDisconnect
+            # ——缓冲补传爆发后连接被中间层关闭时观察到），只 catch 后者会让异常
+            # 裸炸穿：断连不落账、不告警、注册表静默清，断流只能靠人肉发现。
+            # 语义与 WebSocketDisconnect 相同：一切收帧异常=断连，走同一条账目。
+            logger.warning(
+                "MX 云网关：收帧循环异常退出（按断连处理）device=%s",
+                device_id, exc_info=True,
+            )
+            disconnected = True
         finally:
             # 先撤 ping 任务再清注册表：cancel 后等它落地，确保无任务跨连接
             # 泄漏（泄漏的 pinger 会对已关闭 ws 反复 send 失败——无害但脏）。
