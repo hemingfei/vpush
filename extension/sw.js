@@ -41,6 +41,7 @@ import { createConnState } from "./src/conn_state.js";
 import { shouldCaptureTab, shouldCaptureHttp } from "./src/attach_filter.js";
 import { createResponseTracker } from "./src/response_body.js";
 import { createWsWatchdog } from "./src/ws_watchdog.js";
+import { createUplinkWatchdog } from "./src/uplink_watchdog.js";
 import { RELAY_WS_URL, cdpMessageToEvent } from "./src/cdp_fallback.js";
 
 const DEBUGGER_VERSION = "1.3";
@@ -85,6 +86,11 @@ const respTracker = createResponseTracker({ sessionStore });
 // 页面 WS 静默看门狗（票 #23 防线二）：账目写穿 session（SW 死亡后存活，
 // 浏览器重启清零=新会话无历史静默）。random 不注入：生产用 Math.random。
 const wsWatchdog = createWsWatchdog({ store: sessionStore });
+// 上行冻结看门狗（第四道防线，11-26/11-28 断流 41h 根治面）：网关在线期间
+// 账目静默超阈值 = SW 事件分发冻结（alarm 响但 connectGateway 不跑的
+// 同族死法），唯一自愈是 chrome.runtime.restart() 重启 SW。random 不注入：
+// 生产用 Math.random（wsWatchdog 同口径）。
+const uplinkWatchdog = createUplinkWatchdog({ store: sessionStore });
 
 let ws = null;
 let wsReady = false;
@@ -150,6 +156,8 @@ function rawSend(obj) {
   if (!wsReady || !ws || ws.readyState !== 1) return false;
   try {
     ws.send(JSON.stringify(obj));
+    // 上行成功刷冻结看门狗心跳（第四道防线账目；fire-and-forget 不阻塞帧路）
+    uplinkWatchdog.noteBeat().catch(() => {});
     return true;
   } catch {
     return false;
@@ -266,6 +274,7 @@ async function connectGateway() {
     }
     wsReady = true;
     await connState.reset(); // 成功清账：档位与下刻门归零
+    await uplinkWatchdog.noteOnline(); // 冻结看门狗落账：在线起点+阈值采样
     await chrome.alarms.clear(RECONNECT_ALARM_NAME);
     await updateBadge();
     const pending = buffer.drain();
@@ -287,13 +296,15 @@ async function connectGateway() {
     }
   };
   sock.onmessage = () => {
-    /* 网关下发只有 pair/auth 响应（在首帧路径处理）；业务帧无下行 */
+    // 网关下行（ping 等）刷冻结看门狗心跳（第四道防线账目）
+    uplinkWatchdog.noteBeat().catch(() => {});
   };
   sock.onclose = (ev) => {
     if (ws !== sock) return; // 陈旧回调守卫：孤儿 socket 的 onclose 不串账
     wsReady = false;
     ws = null;
     connecting = false;
+    uplinkWatchdog.noteOffline().catch(() => {}); // 离线清账：重连期不判冻结
     auth.onServerClose(ev.code).then(async () => {
       await updateBadge();
       if (ev.code === 4003) {
@@ -392,6 +403,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
         droppedTotal: buffer.droppedTotal(),
         reconnect: await connState.snapshot(),
         wsWatchdog: await wsWatchdog.snapshot(),
+        uplinkWatchdog: await uplinkWatchdog.snapshot(),
         gatewayConfigured: Boolean(got.mx_gateway_url),
         sitePrefix: got.mx_site_prefix || "",
       });
@@ -620,6 +632,28 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     if (connecting && Date.now() - connectingSince > 5 * 60 * 1000) {
       console.warn("[mx] connecting 挂死 >5min，强制复位重试");
       connecting = false;
+    }
+    // 上行冻结自检（第四道防线，11-26/11-28 断流 41h 根治面）：本 tick 能跑
+    // 到这里 = alarm 事件分发活着；若网关账目显示「在线但长时间零心跳」，
+    // 断线路径（onclose→bump→重连）必已失效——事件分发给模块内回调的链路
+    // 冻结，重连代码永远不会被执行。唯一自愈：重启 SW（模块作用域全复位，
+    // 下次 alarm 唤醒即重连+重 attach）。restart 有 30s 频率上限，超限抛错
+    // 静默——下 tick 重试，不会比断流更糟。
+    const uplink = await uplinkWatchdog.check();
+    if (uplink.frozen) {
+      console.warn(
+        `[mx] 上行账目静默 ${Math.round(uplink.silenceMs / 1000)}s 超阈值，runtime.restart 自愈`
+      );
+      await reportLifecycle(
+        "uplink_frozen_restart",
+        `在线账目静默 ${Math.round(uplink.silenceMs / 1000)}s（阈值 ${Math.round(uplink.thresholdMs / 1000)}s），重启 SW 自愈`
+      ).catch(() => {});
+      try {
+        chrome.runtime.restart();
+      } catch (e) {
+        console.warn("[mx] runtime.restart 失败（频率上限）下 tick 重试:", e);
+      }
+      return; // 本 tick 到此为止：重启后一切重来
     }
     if (!ws || ws.readyState > 1) connectGateway();
   });
