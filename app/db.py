@@ -5710,6 +5710,17 @@ class DB:
              str(detail or "")[:500]),
         )
 
+    def last_mx_ingest_seen_at(self) -> float | None:
+        """全局最后帧到达时刻（mx_ingest_seq MAX(seen_at)）。
+
+        采集停更看门狗的唯一权威信号（票 #25）：SW 冻结不产生断连事件，
+        「帧还在到达吗」是唯一可靠的采集活性判定。表空返回 None（未部署
+        / 无基线，调用方语义=不判定，见 app.services.mx_silence）。
+        """
+        rows = self._rows("SELECT MAX(seen_at) AS m FROM mx_ingest_seq")
+        m = rows[0].get("m") if rows else None
+        return float(m) if m is not None else None
+
     def list_mx_ingest_events(self, limit: int = 200) -> list[dict]:
         """最近的网关生命周期/断连事件（断采缺口核对入口）。"""
         return self._rows(

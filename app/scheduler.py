@@ -50,6 +50,7 @@ def end_ai_task_run(task_id: int) -> None:
 
 
 from .mx_llm_tagging import mx_llm_tag_auto_loop
+from .services.mx_silence import _silence_alert_seconds_from_env as _mx_silence_alert_seconds
 from .fetchers.base import (
     CN_TZ,
     PLATFORM_LABELS,
@@ -2444,6 +2445,9 @@ class Scheduler:
         self._last_mx_view_check = 0.0
         self._mx_view_check_running = False
         self._kol_pnl_refresh_running = False
+        # MX 采集停更告警去重（票 #25 防线①）：同一次静默事件只告一次，
+        # 恢复（帧重新到达）后重新武装
+        self._mx_silence_alerted = False
         self._last_image_backfill = 0.0
         self._image_backfill_running = False
         # MX 消息 LLM 打标循环：独立于 MX 采集（只读 posts 表），照常调度
@@ -2909,6 +2913,35 @@ class Scheduler:
                 logger.info("已为全部用户勾选新资讯源 count=%s", added)
         except Exception:  # noqa: BLE001
             logger.exception("新资讯源回填失败")
+        # MX 采集停更看门狗（票 #25 防线①）：SW 整进程冻结不产生断连事件，
+        # 唯一可靠的采集活性信号是 mx_ingest_seq 有新帧到达。静默 >10min
+        # 告警一次；帧恢复后重新武装（下一次静默再告）。去重窗=阈值本身：
+        # 恢复前不重复刷屏。0=禁用（MX_INGEST_SILENCE_ALERT_SECONDS）。
+        try:
+            threshold = _mx_silence_alert_seconds()
+            if threshold > 0:
+                last_seen = await asyncio.to_thread(self.db.last_mx_ingest_seen_at)
+                from .services.mx_silence import silence_breached, silence_seconds
+                silent = silence_seconds(time.time(), last_seen)
+                if silent is not None:
+                    if silence_breached(now=time.time(), last_seen_at=last_seen,
+                                        threshold_seconds=threshold):
+                        if not self._mx_silence_alerted:
+                            self._mx_silence_alerted = True
+                            minutes = int(silent // 60)
+                            await asyncio.to_thread(
+                                self._publish_system_alert_sync,
+                                "MX 采集停更告警",
+                                f"MX 采集已 {minutes} 分钟无新帧到达（阈值 "
+                                f"{int(threshold // 60)} 分钟）。扩展 SW 可能已"
+                                "冻结（2026-11-30 断流 5.7h 同型），需要检查本地"
+                                "采集宿主。",
+                            )
+                            logger.warning("MX 采集停更告警：静默 %ds 超阈值", int(silent))
+                    else:
+                        self._mx_silence_alerted = False  # 恢复：重新武装
+        except Exception:  # noqa: BLE001
+            logger.exception("MX 采集停更看门狗异常")
         try:
             await asyncio.to_thread(self._submit_news_due)
         except Exception:  # noqa: BLE001

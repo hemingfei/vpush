@@ -542,6 +542,20 @@ def build_ingest_router(
         if not got or not secrets.compare_digest(got, expected):
             raise HTTPException(status_code=404, detail="not found")
 
+    @router.get("/mx-ingest/heartbeat")
+    async def mx_ingest_heartbeat() -> JSONResponse:
+        """公开心跳端点（票 #25 防线② agent 侧看门狗的数据源）。
+
+        只回「最后帧到达时刻 + 服务器时刻」——无设备信息、无事件内容，
+        零敏感面故无需凭据（agent 不持有 admin token；给它只读活性探针
+        不算越界，ADR-0001 的「互不感知」指业务决策，活性观测是运维面）。
+        last_frame_at 为 null = 从未收到过帧（agent 侧语义=不判定）。
+        """
+        return JSONResponse({
+            "last_frame_at": db.last_mx_ingest_seen_at(),
+            "server_now": time.time(),
+        })
+
     @router.post("/admin/mx-ingest/pairing-code")
     async def admin_mint_pairing_code(
         authorization: str | None = Header(None)

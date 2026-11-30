@@ -99,6 +99,19 @@ class AgentRunner:
         self._login_failures = 0
         self._next_relogin_at: float | None = None
         self._last_login_error: BaseException | None = None
+        # 采集停更看门狗（票 #25 防线②）：进程外宿主重建兜底。SW 整进程
+        # 冻结在 SW 内无自愈路径（三次实锤），agent 30s tick 健康——由它
+        # 携带心跳查询，停更超阈值杀宿主、守护重拉。heartbeat_seconds=0
+        # 禁用（测试/未配置生产基址时）。
+        self._ingest_watchdog = None
+        if config.heartbeat_seconds > 0:
+            from .ingest_watchdog import IngestWatchdog
+
+            self._ingest_watchdog = IngestWatchdog(
+                cdp_port=config.cdp_port,
+                base_url=config.ingest_base,
+                query_interval=config.heartbeat_seconds,
+            )
 
     def _make_runtime(self, account_user: str, token: str | None) -> BrowserRuntime:
         """生产运行时构造：一个账号一个 CDPExecutor（专属 profile，ADR-0001）。"""
@@ -377,6 +390,7 @@ class AgentRunner:
             await self._ensure_session()
             await self._maybe_reload_page()
             await self._maybe_switch_room()
+            await self._ingest_watchdog_pass(now=now, window_open=True)
 
     async def run(self) -> None:
         """常驻循环：30s tick，异常兜底记日志继续（不退出）。"""
@@ -394,6 +408,29 @@ class AgentRunner:
             await asyncio.sleep(TICK_SECONDS)
 
     # ---- 工具 ----
+
+    async def _ingest_watchdog_pass(self, *, now: datetime,
+                                    window_open: bool) -> None:
+        """停更看门狗单 pass（票 #25 防线②）：判定+杀宿主，异常全兜底。
+
+        网络查询是阻塞调用（urllib），to_thread 出事件循环；杀进程同理。
+        重建动作记 lifecycle（ingest_rebuild），与 browser_rebuild 同账目面。
+        """
+        if self._ingest_watchdog is None:
+            return
+        try:
+            rebuilt = await asyncio.to_thread(
+                self._ingest_watchdog.tick,
+                now=now.timestamp(), window_open=window_open,
+            )
+        except Exception:  # noqa: BLE001 - 看门狗失败不能拖垮主循环
+            logger.exception("采集停更看门狗异常")
+            return
+        if rebuilt:
+            self.log.record(
+                "ingest_rebuild", account=self.relay.active.user,
+                detail="采集停更超阈值，杀宿主由守护重拉（票 #25）",
+            )
 
     @staticmethod
     def _chrome_exe() -> str:

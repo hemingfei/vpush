@@ -14,6 +14,9 @@
                                （窗口调度整体旁路——用户主动打开软件时也要能监听）
 - MX_AGENT_WINDOWS             自定义窗口 JSON '[["07:00","11:30"],["13:00","17:00"]]'
                                （覆盖默认三段随机窗；确定性解析，当日形状不漂移）
+- MX_AGENT_INGEST_BASE         生产网关基址（票 #25 停更看门狗心跳源；默认
+                               https://vpush.hegame.tech）
+- MX_AGENT_HEARTBEAT_SECONDS   心跳查询间隔秒（默认 300；0=看门狗禁用）
 """
 from __future__ import annotations
 
@@ -26,9 +29,13 @@ from .accounts import Account, AccountRegistry, parse_accounts
 
 # 默认域名与 scripts/mx_login.py DEFAULT_API_BASE 同源（2026-10-12 平台迁域）
 DEFAULT_ORIGIN = "https://mx.2026.foodtop1.com"
+# 生产网关基址（票 #25 停更看门狗心跳源；扩展配对配置同域）
+DEFAULT_INGEST_BASE = "https://vpush.hegame.tech"
 # 默认房间池沿用 scripts/mx_room_switch_capture.py 的实机抓包先例房间
 DEFAULT_ROOMS = ["格兰投研888", "妖股刺客", "姆爷的守护", "老樊"]
 DEFAULT_CDP_PORT = 9223
+# 停更看门狗心跳查询间隔（秒）：阈值 10min，5min 查一次必能及时发现
+DEFAULT_HEARTBEAT_SECONDS = 300
 
 
 @dataclass
@@ -44,6 +51,9 @@ class AgentConfig:
     always_on: bool = False
     # 自定义窗口（MX_AGENT_WINDOWS，"HH:MM" 对列表）：None=用默认三段随机窗
     windows: list[tuple[str, str]] | None = None
+    # 票 #25 停更看门狗：心跳源与节奏（0=禁用）
+    ingest_base: str = DEFAULT_INGEST_BASE
+    heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS
 
     def password_of(self, account: Account) -> str:
         """账号密码：只从环境变量读，缺失返回空串（登录链路用时再报缺凭据）。"""
@@ -111,6 +121,11 @@ def load_agent_config() -> AgentConfig:
         port = DEFAULT_CDP_PORT
     data_raw = os.environ.get("MX_AGENT_DATA_DIR", "").strip()
     always_on_raw = os.environ.get("MX_AGENT_ALWAYS_ON", "").strip().lower()
+    hb_raw = os.environ.get("MX_AGENT_HEARTBEAT_SECONDS", "").strip()
+    try:
+        heartbeat = float(hb_raw) if hb_raw else DEFAULT_HEARTBEAT_SECONDS
+    except ValueError:
+        heartbeat = DEFAULT_HEARTBEAT_SECONDS
     return AgentConfig(
         accounts=accounts,
         origin=(os.environ.get("MX_LOGIN_ORIGIN", "").strip().rstrip("/")
@@ -120,4 +135,7 @@ def load_agent_config() -> AgentConfig:
         data_dir=Path(data_raw) if data_raw else Path("data") / "agent",
         always_on=always_on_raw in ("1", "true", "yes", "on"),
         windows=_parse_custom_windows(os.environ.get("MX_AGENT_WINDOWS")),
+        ingest_base=(os.environ.get("MX_AGENT_INGEST_BASE", "").strip().rstrip("/")
+                     or DEFAULT_INGEST_BASE),
+        heartbeat_seconds=max(0.0, heartbeat),
     )
