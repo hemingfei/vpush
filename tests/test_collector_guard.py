@@ -16,6 +16,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts.mx_collector_guard import (  # noqa: E402
@@ -264,3 +266,77 @@ def test_tick_stands_down_only_for_foreign_browser(monkeypatch):
     assert result["kind"] == "foreign"
     assert result["spawned"] is False
     assert calls == []
+
+
+# ---- spawn 后验证（2026-12-08 实锤修正：spawned≠起来了） ----
+
+_captured_logs: list[str] = []
+
+
+def _capture_log(msg: str) -> None:
+    _captured_logs.append(msg)
+
+
+@pytest.fixture(autouse=True)
+def _clear_captured_logs():
+    _captured_logs.clear()
+    yield
+    _captured_logs.clear()
+
+
+def test_tick_verify_passes_fetch_through(monkeypatch):
+    """tick 走 spawn_and_verify：fetch 注入要传到验证轮询（可编排）。"""
+    from scripts import mx_collector_guard as g
+
+    monkeypatch.setattr(g, "agent_owns_port", lambda: False)
+    monkeypatch.setattr(g, "probe_health",
+                        lambda config, fetch: {"kind": "port_closed"})
+    # spawn_and_verify 只对 spawn 打桩；fetch 用真桩 _FakeFetch 编排
+    monkeypatch.setattr(g, "spawn_collector", lambda cfg: None)
+    monkeypatch.setattr(g, "_log", _capture_log)
+    # 首轮验证即见 sw.js 目标 → verified，无 handoff 日志面
+    fetch = _FakeFetch(targets=[SW, MX_PAGE])
+    result = g.tick(_cfg(), fetch=fetch)
+    assert result["spawned"] is True
+    assert any("spawn verified" in c for c in _captured_logs)
+
+
+def test_spawn_and_verify_reports_handoff(monkeypatch):
+    """端口被占时的交棒形态：Chrome 把 URL 转给既有实例后退出——
+    验证须探到「端口在但无 sw.js」并如实记 handoff（21:41/21:42 两条
+    spawned 假日志的修正面）。"""
+    from scripts import mx_collector_guard as g
+
+    spawned = []
+    monkeypatch.setattr(g, "spawn_collector", lambda cfg: spawned.append(cfg))
+    monkeypatch.setattr(g, "_log", _capture_log)
+    # 既有异种 Chrome 占着端口：验证轮询立刻见到无 sw.js 的目标表
+    fetch = _FakeFetch(targets=[MX_PAGE])
+    ok = g.spawn_and_verify(_cfg(), fetch=fetch, sleep=lambda s: None)
+    assert ok is False
+    assert len(spawned) == 1
+    assert any("handed-off" in c for c in _captured_logs)
+
+
+def test_spawn_and_verify_reports_success(monkeypatch):
+    """宿主真起来（sw.js 目标出现）→ verified=True。"""
+    from scripts import mx_collector_guard as g
+
+    monkeypatch.setattr(g, "spawn_collector", lambda cfg: None)
+    monkeypatch.setattr(g, "_log", _capture_log)
+    fetch = _FakeFetch(targets=[SW])
+    ok = g.spawn_and_verify(_cfg(), fetch=fetch, sleep=lambda s: None)
+    assert ok is True
+    assert any("spawn verified" in c for c in _captured_logs)
+
+
+def test_spawn_and_verify_times_out_quiet(monkeypatch):
+    """宿主没起来也没别人占（端口真空持续）→ 超时如实记，不谎报成功。"""
+    from scripts import mx_collector_guard as g
+
+    monkeypatch.setattr(g, "spawn_collector", lambda cfg: None)
+    monkeypatch.setattr(g, "_log", _capture_log)
+    fetch = _FakeFetch(fail=True)
+    ok = g.spawn_and_verify(_cfg(), fetch=fetch, sleep=lambda s: None)
+    assert ok is False
+    assert any("NOT verified" in c for c in _captured_logs)

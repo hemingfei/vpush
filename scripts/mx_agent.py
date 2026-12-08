@@ -15,12 +15,14 @@
     MX_AGENT_DATA_DIR=data/agent             数据目录（注册表/当日计划/生命周期日志）
     MX_AGENT_ALWAYS_ON=1                     全天在线：打开软件即登录监听，关进程才下线（旁路窗口）
     MX_AGENT_WINDOWS='[["07:00","11:30"]]'   自定义窗口 JSON（覆盖默认三段随机窗；确定性无漂移）
-    MX_AGENT_CHROME_EXE=C:/path/chrome.exe  Chrome 可执行文件覆盖
+    MX_AGENT_CHROME_EXE=C:/path/chrome.exe  Chrome 可执行文件覆盖（一般不设：宿主形态统一后
+                                            默认 Playwright CfT+扩展，钉 branded 正式版会退回裂脑形态）
     视觉识码：MX_VISION_* 或 LLM_*（与 scripts/mx_login.py --ai-ocr 同一套）
 
 行为面（唯一行为决策者）：三段随机窗口开关专用 Chrome、每 5-10 分钟真点击
-切房间、掉登录态 AI 视觉识码重登、账号失效接力切换。agent 不感知采集器
-（互不感知，ADR-0001）；不做云端兜底（Q4）；不新增拟人动作（Q6）。
+切房间、掉登录态 AI 视觉识码重登、账号失效接力切换。agent 开窗宿主与
+MXCollectorGuard 配方一致（Playwright CfT + --load-extension，2026-12-08
+宿主形态统一，agent 宿主即采集宿主）；不做云端兜底（Q4）；不新增拟人动作（Q6）。
 
 真实浏览器链路不进 CI：验收由 48h 挂机覆盖（spec 裁定）；
 本地可复现验证脚本见 scripts/mx_agent_validate.py。

@@ -116,3 +116,70 @@ def test_room_selector_prefers_strong_fallback_position():
     scripts/mx_room_switch_capture.py open_room 的选择器先例。"""
     assert CDPExecutor.ROOM_STRONG_SELECTOR == "strong"
     assert CDPExecutor.FALLBACK_CLICK_OFFSET == {"x": 40, "y": 20}
+
+
+# ---- 宿主形态统一（2026-12-08，12-02 缺陷③根治面） ----
+
+def test_launch_args_with_extension_dir_matches_guard_recipe():
+    """带 extension_dir 时 argv 追加 --load-extension，与守护配方同形。
+
+    12-02/12-08 两次实锤：agent 开窗宿主不带扩展 → 守护判 foreign 让位 →
+    断流到看门狗杀宿主。统一形态 = agent 生成与守护生成的宿主可互换。
+    """
+    args = chrome_launch_args(
+        exe="C:/pw/chrome.exe",
+        user_data_dir=Path("p/a"),
+        cdp_port=9223,
+        origin="https://mx.example.com",
+        extension_dir=Path("D:/repo/extension"),
+    )
+    joined = " ".join(args)
+    assert f"--load-extension={Path('D:/repo/extension')}" in args
+    # 首页仍在末位（原形态不变，插入位置不挤掉 URL）
+    assert args[-1] == "https://mx.example.com"
+    # 零自动化痕迹红线在带扩展形态下同样成立
+    assert "--enable-automation" not in joined
+    assert "--headless" not in joined
+
+
+def test_launch_args_without_extension_dir_unchanged():
+    """不带 extension_dir 时 argv 与旧形态逐字节一致（兼容既有调用面）。"""
+    args = chrome_launch_args(
+        exe="C:/chrome.exe",
+        user_data_dir=Path("p/a"),
+        cdp_port=9333,
+        origin="https://mx.example.com",
+    )
+    assert not any(a.startswith("--load-extension") for a in args)
+
+
+def test_executor_carries_extension_dir():
+    """CDPExecutor 透传 extension_dir 到 launch_args（runner 构造面）。"""
+    executor = CDPExecutor(
+        exe="C:/pw/chrome.exe",
+        user_data_dir=Path("p/a"),
+        cdp_port=9223,
+        origin="https://mx.example.com",
+        extension_dir=Path("D:/repo/extension"),
+    )
+    assert f"--load-extension={Path('D:/repo/extension')}" in executor.launch_args()
+    # 不传时维持旧形态（None 不产出 --load-extension）
+    bare = CDPExecutor(exe="chrome", user_data_dir=Path("p/b"),
+                       cdp_port=9223, origin="https://mx.example.com")
+    assert not any(a.startswith("--load-extension") for a in bare.launch_args())
+
+
+def test_default_host_chrome_exe_env_override_then_playwright(monkeypatch):
+    """exe 解析：MX_AGENT_CHROME_EXE 覆盖优先 → Playwright CfT → PATH 兜底。
+
+    与守护 _default_chrome_exe 同款语义（统一形态：两边落在同一二进制）。
+    """
+    from agent import executor as ex
+
+    monkeypatch.setenv("MX_AGENT_CHROME_EXE", "C:/custom/chrome.exe")
+    assert ex.default_host_chrome_exe() == "C:/custom/chrome.exe"
+
+    monkeypatch.delenv("MX_AGENT_CHROME_EXE", raising=False)
+    got = ex.default_host_chrome_exe()
+    # 本机装了 Playwright（回归环境保证）；断言形态而非具体版本号
+    assert got == "chrome" or "ms-playwright" in got

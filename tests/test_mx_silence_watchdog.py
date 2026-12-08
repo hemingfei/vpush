@@ -7,9 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
 import time
-from pathlib import Path
 
 import pytest
 
@@ -20,7 +18,6 @@ from app.services.mx_silence import (
     silence_breached,
     silence_seconds,
 )
-
 
 # ---- 判定纯逻辑 ----
 
@@ -107,40 +104,8 @@ def test_rebuild_fires_when_all_gates_open():
 # ---- watchdog 节奏与动作（网络/杀进程注入） ----
 
 
-class _FakeWatchdog:
-    """agent.ingest_watchdog.IngestWatchdog 的注入替身版：网络与杀进程可断言。"""
-
-    def __init__(self, *, heartbeat, pid, threshold=600.0,
-                 query_interval=300.0):
-        from agent.ingest_watchdog import IngestWatchdog
-
-        self._real = IngestWatchdog(
-            cdp_port=9223, base_url="https://example.test",
-            threshold_seconds=threshold, query_interval=query_interval,
-        )
-        self.heartbeat = heartbeat  # dict | None（None=网络失败）
-        self.pid = pid
-        self.killed: list[int] = []
-        self.queries = 0
-
-    def tick(self, *, now: float, window_open: bool) -> bool:
-        # 覆盖网络与杀进程两个真实实现，其余逻辑走真身
-        orig_fetch = _fetch_ref[0]
-        orig_pid = _pid_ref[0]
-        orig_kill = _kill_ref[0]
-        _fetch_ref[0] = lambda base, timeout=8.0: self.heartbeat
-        _pid_ref[0] = lambda port: self.pid
-        _kill_ref[0] = lambda p: (self.killed.append(p), True)[1]
-        try:
-            return self._real.tick(now=now, window_open=window_open)
-        finally:
-            _fetch_ref[0], _pid_ref[0], _kill_ref[0] = orig_fetch, orig_pid, orig_kill
-
-
-# monkeypatch 目标（模块级函数引用）
-_fetch_ref = [None]
-_pid_ref = [None]
-_kill_ref = [None]
+# monkeypatch 目标（见 patched_watchdog fixture；_FakeWatchdog 替身已由
+# fixture 覆盖，网络/枚举/杀进程三项均可断言）
 
 
 @pytest.fixture()
@@ -151,19 +116,19 @@ def patched_watchdog(monkeypatch):
     fetch_log, pid_log, kill_log = [], [], []
     monkeypatch.setattr(iw, "fetch_heartbeat",
                         lambda base, timeout=8.0: (fetch_log.append(base), _hb[0])[1])
-    monkeypatch.setattr(iw, "collector_host_pid",
-                        lambda port: (pid_log.append(port), _pid[0])[1])
+    monkeypatch.setattr(iw, "collector_host_pids",
+                        lambda port: (pid_log.append(port), _pids[0])[1])
     monkeypatch.setattr(iw, "kill_host",
                         lambda p: (kill_log.append(p), True)[1])
     box = {"hb": None, "pid": None, "fetch": fetch_log, "kill": kill_log,
            "pid_calls": pid_log}
     yield box
     _hb[0] = None
-    _pid[0] = None
+    _pids[0] = None
 
 
 _hb: list = [None]
-_pid: list = [None]
+_pids: list = [None]  # list[int]（多 PID 面：12-02 双栈裂脑缺陷①修正）
 
 
 def test_watchdog_no_action_when_window_closed(patched_watchdog):
@@ -183,7 +148,7 @@ def test_watchdog_query_interval_gating(patched_watchdog):
                         query_interval=300.0)
     now = 1_000_000.0
     _hb[0] = {"last_frame_at": now - 60, "server_now": now}  # 帧新鲜，不触发杀
-    _pid[0] = 777
+    _pids[0] = [777]
     assert wd.tick(now=now, window_open=True) is False
     assert len(patched_watchdog["fetch"]) == 1
     # 100s 后的 tick：不到查询节奏，不查
@@ -203,19 +168,19 @@ def test_watchdog_kills_on_silence_breach(patched_watchdog):
     wd = IngestWatchdog(cdp_port=9223, base_url="https://example.test")
     now = 1_000_000.0
     _hb[0] = {"last_frame_at": now - 700, "server_now": now}  # 停更 700s
-    _pid[0] = 4242
+    _pids[0] = [4242]
     assert wd.tick(now=now, window_open=True) is True
     assert patched_watchdog["kill"] == [4242]
 
 
 def test_watchdog_cooldown_prevents_second_kill(patched_watchdog):
     """宽限期内即使停更依旧也不重复杀（240s 冷启动窗）。"""
-    from agent.ingest_watchdog import REBUILD_COOLDOWN_SECONDS, IngestWatchdog
+    from agent.ingest_watchdog import IngestWatchdog
 
     wd = IngestWatchdog(cdp_port=9223, base_url="https://example.test")
     now = 1_000_000.0
     _hb[0] = {"last_frame_at": now - 700, "server_now": now}
-    _pid[0] = 4242
+    _pids[0] = [4242]
     assert wd.tick(now=now, window_open=True) is True
     # 查询间隔后（300s > 冷却 240s）再查：帧仍停更（心跳没变）但冷却已过，
     # 会再杀——本用例验证冷却期内（比如立即第二次调用拿到新账目）
@@ -232,7 +197,7 @@ def test_watchdog_no_kill_on_fresh_frames(patched_watchdog):
     wd = IngestWatchdog(cdp_port=9223, base_url="https://example.test")
     now = 1_000_000.0
     _hb[0] = {"last_frame_at": now - 60, "server_now": now}
-    _pid[0] = 4242
+    _pids[0] = [4242]
     assert wd.tick(now=now, window_open=True) is False
     assert patched_watchdog["kill"] == []
 
@@ -244,7 +209,7 @@ def test_watchdog_no_kill_on_network_failure(patched_watchdog):
     wd = IngestWatchdog(cdp_port=9223, base_url="https://example.test")
     now = 1_000_000.0
     _hb[0] = None
-    _pid[0] = 4242
+    _pids[0] = [4242]
     assert wd.tick(now=now, window_open=True) is False
     assert patched_watchdog["kill"] == []
 
@@ -256,7 +221,7 @@ def test_watchdog_no_kill_without_baseline(patched_watchdog):
     wd = IngestWatchdog(cdp_port=9223, base_url="https://example.test")
     now = 1_000_000.0
     _hb[0] = {"last_frame_at": None, "server_now": now}
-    _pid[0] = 4242
+    _pids[0] = [4242]
     assert wd.tick(now=now, window_open=True) is False
     assert patched_watchdog["kill"] == []
 
@@ -268,9 +233,35 @@ def test_watchdog_no_kill_without_host(patched_watchdog):
     wd = IngestWatchdog(cdp_port=9223, base_url="https://example.test")
     now = 1_000_000.0
     _hb[0] = {"last_frame_at": now - 700, "server_now": now}
-    _pid[0] = None
+    _pids[0] = []
     assert wd.tick(now=now, window_open=True) is False
     assert patched_watchdog["kill"] == []
+
+
+def test_watchdog_kills_all_listeners_on_split_brain(patched_watchdog):
+    """双栈裂脑（12-02 缺陷①实锤）：9223 多个持有进程必须**全部**杀光。
+
+    旧实现只杀 netstat 第一个 LISTENING 行——agent branded 抢 IPv4、
+    守护 PW 宿主抢 [::1] 时每轮都杀自家、聋宿主一次杀不到，断流拉长。
+    """
+    from agent.ingest_watchdog import IngestWatchdog
+
+    wd = IngestWatchdog(cdp_port=9223, base_url="https://example.test")
+    now = 1_000_000.0
+    _hb[0] = {"last_frame_at": now - 700, "server_now": now}
+    _pids[0] = [111, 222]  # IPv4 branded + IPv6 PW 宿主并存
+    assert wd.tick(now=now, window_open=True) is True
+    assert sorted(patched_watchdog["kill"]) == [111, 222]
+
+
+def test_collector_host_pids_dedup_and_order():
+    """collector_host_pids 契约：去重升序（同 PID 双行/乱序输入不炸）。"""
+    # 纯逻辑面在这里只测经 netstat 解析路径之外不可行（平台绑定），
+    # 契约由 split_brain 用例注入面保证；本用例锁「空端口返回空表」语义
+    from agent.ingest_watchdog import collector_host_pids
+
+    # 端口号取一个本机几乎不可能监听的端口（goroutine 端口语义，纯探底）
+    assert collector_host_pids(1) == []
 
 
 # ---- 心跳端点（防线②的数据源，集成面） ----

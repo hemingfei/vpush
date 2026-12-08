@@ -50,6 +50,10 @@ def env(monkeypatch, tmp_path):
     cfg = AgentConfig(accounts=__import__("agent.accounts", fromlist=["parse_accounts"]).parse_accounts("solo-user"),
                       data_dir=tmp_path / "agentdata")
     cfg.rooms = ["房A", "房B"]
+    # 停更看门狗禁用（heartbeat_seconds=0）：离线测试绝不真查生产心跳
+    #（默认 300 会让 _tick 内的 to_thread 发真实 HTTPS 请求——网络抖动时
+    # urlopen 不可中断，asyncio.run 收尾挂死，2026-12-08 实锤）。
+    cfg.heartbeat_seconds = 0.0
     return cfg, tmp_path
 
 

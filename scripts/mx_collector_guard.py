@@ -64,6 +64,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -245,6 +246,40 @@ def spawn_collector(config: CollectorConfig) -> None:
     _log(f"spawned port={config.cdp_port} profile={config.profile_dir}")
 
 
+SPAWN_VERIFY_SECONDS = 20.0
+
+
+def spawn_and_verify(config: CollectorConfig, *, fetch=None,
+                     sleep=time.sleep) -> bool:
+    """spawn 后短探验证（2026-12-08 实锤修正）。
+
+    端口被占时 Chrome 的行为是「把 URL 转发给既有实例后退出」（bind 失败
+    静默交棒），旧版只记 spawned 不验证——守护日志 21:41/21:42 两条 spawned
+    实则两次交棒失败，让位死锁多撑了 14 分钟。现在 spawn 后轮询
+    sw.js 目标（宿主真起来）或端口旁落到异种 Chrome（交棒了），如实记账。
+    """
+    if fetch is None:
+        fetch = _fetch
+    spawn_collector(config)
+    deadline = time.monotonic() + SPAWN_VERIFY_SECONDS
+    while time.monotonic() < deadline:
+        sleep(2.0)
+        targets = _cdp_targets(config.cdp_port, fetch)
+        if any(_is_collector_target(t) for t in targets):
+            _log(f"spawn verified port={config.cdp_port} (sw.js target up)")
+            return True
+        if targets:
+            # 端口在但无本扩展目标：交棒给了异种 Chrome（agent/日常浏览器）
+            _log(
+                f"spawn handed-off port={config.cdp_port} to a non-collector "
+                "Chrome — will stand down on next tick"
+            )
+            return False
+    _log(f"spawn NOT verified port={config.cdp_port} within "
+         f"{SPAWN_VERIFY_SECONDS:.0f}s (no CDP target)")
+    return False
+
+
 def _fetch(url: str, timeout: float) -> str:
     """生产 fetch：urllib 同步抓取（CDP 本机环回，无需凭据）。"""
     with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310
@@ -268,7 +303,8 @@ def tick(config: CollectorConfig | None = None, *, fetch=_fetch) -> dict:
     才是 agent 自有 branded Chrome 的领地，让位不碰。
     """
     config = config or load_collector_config()
-    agent_lock = agent_owns_port()
+    # agent_owns_port 的锁面自 76e2f60 起并入 probe 分类：端口真空一律拉起
+    #（锁在≠有浏览器），只有「端口在但非本扩展宿主」才让位——锁值不再单独消费
     health = probe_health(config=config, fetch=fetch)
     kind = health["kind"]
     if kind == "healthy":
@@ -290,7 +326,7 @@ def tick(config: CollectorConfig | None = None, *, fetch=_fetch) -> dict:
         )
         return {"kind": "foreign", "spawned": False}
     # port_closed：无论 agent 锁状态，端口真空 = 采集宿主缺位 = 拉起
-    spawn_collector(config)
+    spawn_and_verify(config, fetch=fetch)
     return {"kind": "port_closed", "spawned": True}
 
 

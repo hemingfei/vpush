@@ -15,12 +15,11 @@
 from __future__ import annotations
 
 import asyncio
-import glob
 import logging
-import os
 import random
 import time
-from datetime import datetime, time as dt_time, timedelta
+from datetime import datetime, timedelta
+from datetime import time as dt_time
 
 from app.services.mx_window import CN_TZ, build_daily_plan, restart_login_allowed
 
@@ -114,12 +113,22 @@ class AgentRunner:
             )
 
     def _make_runtime(self, account_user: str, token: str | None) -> BrowserRuntime:
-        """生产运行时构造：一个账号一个 CDPExecutor（专属 profile，ADR-0001）。"""
+        """生产运行时构造：一个账号一个 CDPExecutor（专属 profile，ADR-0001）。
+
+        宿主形态统一（2026-12-08）：exe 与扩展目录都用守护同款解析——
+        agent 开窗落地的宿主带采集扩展（agent 宿主=采集宿主），MXCollectorGuard
+        探到 sw.js 即 healthy，裂脑竞速（agent branded vs 守护 PW 宿主）从
+        结构上消失（12-02 缺陷③第二次实锤的根治面）。
+        """
+        from pathlib import Path as _P
+
+        repo = _P(__file__).resolve().parent.parent
         executor = CDPExecutor(
             exe=self._chrome_exe(),
             user_data_dir=self.registry.profile_dir(account_user),
             cdp_port=self.config.cdp_port,
             origin=self.config.origin,
+            extension_dir=repo / "extension",
         )
         return BrowserRuntime(executor=executor, account_user=account_user,
                               token=token)
@@ -434,18 +443,13 @@ class AgentRunner:
 
     @staticmethod
     def _chrome_exe() -> str:
-        """专用 Chrome 可执行文件：环境变量 > Playwright Chromium > 系统 Chrome。
+        """专用 Chrome 可执行文件：与守护同款解析（executor.default_host_chrome_exe）。
 
-        前提（ADR-0001）：干净启动的 branded Chrome；Playwright 自带
-        Chromium 是开发/验收用回落（branded Chrome 137+ 不认 --load-extension
-        只影响扩展安装，不影响 agent 的行为面）。
+        宿主形态统一（2026-12-08）：默认 Playwright CfT（--load-extension
+        在 branded 137+ 已删，统一形态要求带采集扩展）；MX_AGENT_CHROME_EXE
+        仍可覆盖（兼容旧行为，但钉 branded 会退回「agent 宿主无扩展」的
+        裂脑形态，不推荐——.env 里的钉死项已退役）。
         """
-        override = (os.environ.get("MX_AGENT_CHROME_EXE") or "").strip()
-        if override:
-            return override
-        cands = sorted(glob.glob(os.path.expanduser(
-            "~/AppData/Local/ms-playwright/chromium-*/chrome-win64/chrome.exe")),
-            reverse=True)
-        if cands:
-            return cands[0]
-        return "chrome"  # PATH 兜底（POSIX 形态；Windows 一般走前两者）
+        from .executor import default_host_chrome_exe
+
+        return default_host_chrome_exe()
