@@ -3110,3 +3110,29 @@ def test_compile_ticker_digest_normalizes_and_stores(tmp_path):
             client=httpx.Client(transport=httpx.MockTransport(bad_handler)),
         )
     assert db.ima_ticker_digest("NVDA")["status"].startswith("failed")
+
+def test_feed_per_kol_pages_match_full_scan(tmp_path):
+    db = DB(tmp_path / "feed-pages.db")
+    uid = db.add_user("reader", "hash")
+    ids = [db.add_kol("xueqiu", str(i), str(i), secondary=i == 2) for i in range(4)]
+    for kid in ids:
+        db.add_subscription(uid, kid)
+        for n in range(12):
+            db._execute(
+                """INSERT INTO posts(kol_id, platform, external_id, title, content, url,
+                                     published_at, fetched_at, hidden, blocked)
+                   VALUES (?, 'xueqiu', ?, 't', 'c', 'u', ?, 'now', ?, ?)""",
+                (kid, f"{kid}-{n}", f"2026-08-01 12:{n // 2:02}", n == 11, n == 10),
+            )
+    db.set_subscription_favorite(uid, ids[1], True)
+    readable = ids[:3]
+    for filters in ({}, {"favorite": True}, {"include_secondary": True},
+                    {"exclude_platforms": ["twitter", "weibo"]},
+                    {"exclude_platforms": ["xueqiu"]}):
+        # 大 limit 走完整查询，逐页对照相同发布时间下的 id 顺序。
+        expected = db.list_feed_posts(readable, user_id=uid, limit=10000, **filters)
+        assert all(row["kol_id"] in readable for row in expected)
+        for offset in range(0, len(expected) + 1, 3):
+            page = db.list_feed_posts(readable, user_id=uid, limit=3, offset=offset, **filters)
+            assert page == expected[offset:offset + 3]
+    assert db.list_feed_posts(readable, user_id=uid, kol_id=ids[3]) == []

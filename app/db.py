@@ -6479,14 +6479,40 @@ class DB:
         hidden = [p for p in (exclude_platforms or []) if p]
         if platform and hidden and platform in hidden:
             return []
-        placeholders = ", ".join("?" * len(kol_ids))
-        conds = [
-            f"p.kol_id IN ({placeholders})",
+        if kol_id:
+            if kol_id not in kol_ids:
+                return []
+            kol_ids = [kol_id]
+        visibility = [
             "COALESCE(p.blocked, 0) = 0",
             # 管理员隐藏的帖对所有用户不可见
             "COALESCE(p.hidden, 0) = 0",
         ]
-        params: list = [user_id, *kol_ids]
+        if hidden and not platform:
+            visibility.append(f"p.platform NOT IN ({', '.join('?' * len(hidden))})")
+        # 按账号倒序读取可见帖。单个账号排在 offset + limit 之后的帖
+        # 不可能进入全局当前页。账号级筛选可留在外层，逐帖筛选必须先于截断。
+        # 限制 UNION 分支和候选集规模，深分页及复杂筛选沿用普通查询。
+        depth = offset + limit
+        if (2 <= len(kol_ids) <= 64 and limit > 0 and offset >= 0
+                and depth * len(kol_ids) <= 8192 and len(hidden) <= 10
+                and not (platform or q or tag or since_id)):
+            branch = (
+                "SELECT id FROM (SELECT p.id FROM posts p WHERE p.kol_id = ? AND "
+                + " AND ".join(visibility)
+                + " ORDER BY p.published_at DESC, p.id DESC LIMIT ?)"
+            )
+            candidates = " UNION ALL ".join([branch] * len(kol_ids))
+            conds = [f"p.id IN ({candidates})"]
+            params: list = [user_id]
+            for kid in kol_ids:
+                params.extend((kid, *hidden, depth))
+        else:
+            placeholders = ", ".join("?" * len(kol_ids))
+            conds = [f"p.kol_id IN ({placeholders})", *visibility]
+            params = [user_id, *kol_ids]
+            if not platform:
+                params.extend(hidden)
         if not include_secondary and not platform and not kol_id:
             # 默认隐藏次要大V的动态（全局 kols.secondary 或个人订阅 secondary）：
             # 避免连珠炮式发言刷屏时间线；特别关注（favorite）穿透始终显示
@@ -6494,17 +6520,9 @@ class DB:
             conds.append(
                 "(s.favorite = 1 OR (COALESCE(k.secondary, 0) = 0 AND COALESCE(s.secondary, 0) = 0))"
             )
-        if kol_id:
-            # 指定大V：与 kol_ids 取交集（IN 条件已限制可读范围），越权 id 查不到数据
-            conds.append("p.kol_id = ?")
-            params.append(kol_id)
         if platform:
             conds.append("p.platform = ?")
             params.append(platform)
-        elif hidden:
-            hide_ph = ", ".join("?" * len(hidden))
-            conds.append(f"p.platform NOT IN ({hide_ph})")
-            params.extend(hidden)
         if category_id:
             conds.append("k.category_id = ?")
             params.append(category_id)
