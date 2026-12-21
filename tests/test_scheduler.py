@@ -2130,6 +2130,7 @@ def test_group_digest_per_room_and_dissolved_fallback(monkeypatch):
 
 
 def test_digest_llm_summary_computed_once_for_multiple_subscribers(monkeypatch):
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["93.184.216.34"])
     db = make_db()
     kid = db.add_kol("xueqiu", "A", "1")
     uid1 = db.add_user("u1", "h", telegram_chat_id="111")
@@ -2242,6 +2243,7 @@ def test_digest_skips_llm_when_user_has_no_key(monkeypatch):
 
 
 def test_digest_records_llm_fallback(monkeypatch):
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["93.184.216.34"])
     db = make_db()
     kid = db.add_kol("xueqiu", "A", "1")
     uid = db.add_user("u1", "h", telegram_chat_id="111")
@@ -3103,6 +3105,7 @@ def test_daily_report_sent_to_enabled_user(monkeypatch):
 
 
 def test_daily_report_sends_ai_summary(monkeypatch):
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["93.184.216.34"])
     db = make_db()
     kid = db.add_kol("xueqiu", "A", "1")
     db.insert_post("xueqiu", kid, "p1", "t", "今日内容", "u", _today_bj())
@@ -4656,6 +4659,7 @@ def test_secondary_summary_skips_llm(monkeypatch):
 
     对照：_send_dnd_summary 默认 use_llm=True，配了 LLM 会生成摘要。
     """
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["93.184.216.34"])
     db = make_db()
     kid = db.add_kol("xueqiu", "S", "1", secondary=True)
     uid = db.add_user("u", "h", telegram_chat_id="111")
@@ -5722,6 +5726,7 @@ def test_stock_alias_task_skips_when_env_empty(monkeypatch):
 
 def test_daily_report_uses_admin_push_settings_llm(monkeypatch):
     """每日综述跟推送设置同一套：管理员自配优先于环境变量。"""
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["93.184.216.34"])
     db = make_db()
     kid = db.add_kol("xueqiu", "A", "1")
     db.insert_post("xueqiu", kid, "p1", "t", "今日内容", "u", _today_bj())
