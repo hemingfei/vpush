@@ -6433,3 +6433,14 @@ a.ima-ex-badge.ima-ex-ticker:hover { border-color: var(--color-accent); color: v
   .ima-tk-row { grid-template-columns: 52px minmax(0, 1fr); }
   .ima-tk-row .ima-report-source { display: none; }
 }
+
+.db-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.db-fields .form-control { display: block; width: 100%; min-width: 0; }
+.db-fields select[multiple] { height: auto; }
+#db-analysis .table-wrap, .backup-page details .table-wrap { max-height: 380px; overflow: auto; }
+.backup-page summary { cursor: pointer; padding: 12px 0; }

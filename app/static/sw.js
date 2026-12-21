@@ -1,8 +1,8 @@
 /* V Push Service Worker —— network-first：静态外壳离线可用，API 永不缓存 */
-const CACHE = "dav-shell-f1f44b0672e2";
+const CACHE = "dav-shell-fa7e631d6276";
 const SHELL = [
   "/",
-  "/app.0cdc4cbe8ed7.js",
+  "/app.d738ae1658d4.js",
   // asset-modules:start
   "/core/dialog.7687bbb78d96.js",
   "/core/html.817ab2339b89.js",
@@ -13,7 +13,7 @@ const SHELL = [
   "/views/admin/codes.0448f2182b10.js",
   "/views/admin/dashboard.2206927dc168.js",
   "/views/admin/ima-collector.f5df4416f5ed.js",
-  "/views/admin/infra.71b1bf8b6bcb.js",
+  "/views/admin/infra.ce3f202d382a.js",
   "/views/admin/knowledge.42883ccab396.js",
   "/views/admin/kol.ec08925bc2fb.js",
   "/views/admin/news.84e45f034b03.js",
@@ -28,7 +28,7 @@ const SHELL = [
   "/views/post-card-export.27dbd2f5c5fa.js",
   "/views/push-settings.43f099553f09.js",
   // asset-modules:end
-  "/style.16244253967f.css",
+  "/style.98f2e2dbbd43.css",
   "/mx-views.c676e4943480.css",
   "/holdings.7270168e6a4f.css",
   "/mx-kol-holdings.a2574defb0f4.css",

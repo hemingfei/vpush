@@ -594,6 +594,119 @@ export function createAdminInfraView(dependencies) {
     return body;
   }
 
+  async function loadDatabase() {
+    let root = $("#db-workspace");
+    if (!root) {
+      $("#admin-body").innerHTML = '<div id="db-workspace" class="backup-stack"></div>';
+      root = $("#db-workspace");
+    }
+    root.innerHTML = '<p class="section-meta">正在统计数据库占用…</p>';
+    const base = "/api/admin/database";
+    const read = path => api(base + path, { signal: AbortSignal.timeout(180000) });
+    const marker = root.firstChild;
+    const data = await read("");
+    if (!marker.isConnected) return;
+    const bytes = n => n == null ? "—" : n < 1024 ? n + " B" : n < 1048576 ?
+      (n / 1024).toFixed(1) + " KiB" : (n / 1048576).toFixed(2) + " MiB";
+    const table = (heads, rows) => `<div class="table-wrap"><table class="ak-table">
+      <thead><tr>${heads.map(h => `<th>${h}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map(row => `<tr>${row.map(v => `<td>${escapeHtml(String(v ?? "—"))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    const names = { posts:"大V消息", news_articles:"新闻文章", ai_analysis_logs:"AI 分析日志",
+      push_logs:"推送日志", error_logs:"错误日志", source_events:"采集事件", admin_logs:"操作日志" };
+    const logs = Object.keys(names).slice(2);
+    const today = new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+    root.innerHTML = `
+      <section class="section-panel backup-page">
+        <header class="section-head"><div><h2 class="section-title">数据库占用 · ${bytes(data.logical)}</h2>
+        <p class="section-meta">库内可复用 ${bytes(data.free)} · ${Object.entries(data.files).map(([k,v]) => escapeHtml(k)+" "+bytes(v)).join(" · ")}</p></div>
+        <button class="btn-ghost" id="db-refresh">刷新</button></header>
+        <details><summary>查看各表与索引（${data.tables.length}）</summary>
+        ${table(["数据表","行数","合计","数据","索引"],data.tables.map(([key,n,...sizes])=>[names[key] || key,n,...sizes.map(bytes)]))}
+        <p class="section-meta">— 表示当前 SQLite 环境无法单独统计该项。</p></details>
+        <div class="toolbar backup-actions"><button class="btn-ghost" id="db-dist">分析每月数据量与大V排行</button>
+        <span class="section-meta">需扫描全库，建议低峰运行</span></div><div id="db-analysis"></div>
+      </section>
+      <section class="section-panel backup-page">
+        <h2 class="section-title">导出消息</h2>
+        <p class="section-meta">按北京时间发布日期筛选，包含首尾两天。留空不限范围，含私有和隐藏消息。</p>
+        <div class="db-fields">
+          <label class="form-label">开始日期<input class="form-control" type="date" id="db-start"></label>
+          <label class="form-label">结束日期<input class="form-control" type="date" id="db-end"></label>
+          <label class="form-label">大V（可多选，默认全部）<select class="form-control" multiple size="4" id="db-kols">
+          ${data.kols.map(([id,name,platform])=>`<option value="${id}">${escapeHtml(name)} · ${escapeHtml(platform)} #${id}</option>`).join("")}</select></label>
+        </div>
+        <button id="db-export" class="btn-normal">下载 JSONL 压缩包</button>
+      </section>
+      <section class="section-panel backup-page">
+        <h2 class="section-title">清理历史日志</h2>
+        <p class="section-meta">执行前自动创建并校验本机备份。删除后空间可复用，文件大小通常不变。</p>
+        <div class="db-fields">
+          <label class="form-label">清理内容<select id="db-table" class="form-control">
+            <option value="prompts">仅清空 AI 提示词（保留记录）</option>
+            ${logs.map(k=>`<option value="${k}">删除${names[k]}</option>`).join("")}</select></label>
+          <label class="form-label">清理此日期之前（北京时间）<input class="form-control" type="date" id="db-before" max="${today}"></label>
+        </div>
+        <div class="toolbar backup-actions"><button id="db-preview" class="btn-ghost">预览清理</button>
+        <button id="db-apply" class="btn-ghost danger" disabled>备份并清理</button></div>
+        <p id="db-result" role="status" class="section-meta"></p>
+      </section>`;
+    const el = key => root.querySelector("#db-"+key);
+    const bind = (key, task) => {
+      const button = el(key);
+      button.onclick = async () => {
+        const label = button.textContent;
+        button.disabled = true;
+        button.textContent = "处理中…";
+        try { await task(); } catch (err) { flash(err.message,"error"); }
+        finally { button.textContent = label; button.disabled = key === "apply" && !plan; }
+      };
+    };
+    let plan = null;
+    bind("refresh",loadDatabase);
+    bind("dist",async () => {
+      const panel = el("analysis");
+      const stats = await read("/distribution");
+      panel.innerHTML = `<p class="section-meta">按入库月统计现存内容字节，不含索引和页开销。</p>` +
+        table(["月份","类型","记录数","内容大小"],stats.months.map(([m,t,n,b])=>[m,names[t]||t,n,bytes(b)])) +
+        table(["消息占用前 20 名","ID","消息数","内容大小"],stats.authors.map(([id,n,b,name])=>[name,id,n,bytes(b)]));
+    });
+    bind("export",async () => {
+      const start = el("start").value || null, end = el("end").value || null;
+      const kol_id = [...el("kols").selectedOptions].map(o=>Number(o.value));
+      if (start && end && start>end) throw Error("开始日期不能晚于结束日期");
+      if (!start && !end && !kol_id.length && !(await showConfirm("将下载所有大V的全部消息，包含私有和隐藏内容。确认继续？"))) return;
+      const resp = await fetch(base+"/export",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+state.token},body:JSON.stringify({start,end,kol_id})});
+      if (!resp.ok) throw Error("导出失败，请检查登录状态和服务器空间");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await resp.blob());
+      a.download = "posts-"+today+".jsonl.gz";
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+    });
+    const result = el("result"), apply = el("apply"), field = el("table"), before = el("before");
+    const reset = () => { plan = null; apply.disabled = true; result.textContent = ""; };
+    field.oninput = before.oninput = reset;
+    const selection = () => ({table:field.value==="prompts"?"ai_analysis_logs":field.value,
+      prompts_only:field.value==="prompts",before:before.value});
+    const cleanup = body => api(base+"/cleanup",{method:"POST",body:JSON.stringify(body)});
+    bind("preview",async () => {
+      reset();
+      if (!before.value || before.value>today) throw Error("请选择不晚于今天的日期");
+      const body = selection();
+      const expected = await cleanup(body);
+      if (JSON.stringify(selection()) !== JSON.stringify(body)) return;
+      result.textContent = `匹配 ${expected.count} 条，内容约 ${bytes(expected.size)}`;
+      if (expected.count) { plan = {...body,expected}; apply.disabled = false; }
+    });
+    bind("apply",async () => {
+      const current = plan;
+      if (!current || !(await showConfirm(`${field.selectedOptions[0].textContent}，范围为 ${current.before} 之前的 ${current.expected.count} 条记录。确认执行？`,{danger:true})) || plan!==current) return;
+      reset();
+      const done = await cleanup({...current,apply:true});
+      result.textContent = `已备份并处理 ${done.changed} 条。可刷新查看最新占用。`;
+    });
+  }
+
   async function loadAdminBackup() {
     const s = await api("/api/admin/backup");
     if (!routeStillActive(currentAdminSeq())) return;
@@ -774,6 +887,7 @@ export function createAdminInfraView(dependencies) {
     deleteProxyPool,
     deleteProxyNode,
     testProxyNode,
+    loadDatabase,
     loadAdminBackup,
     saveBackupWebDAV,
     testBackupWebDAV,

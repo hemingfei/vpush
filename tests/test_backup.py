@@ -493,3 +493,62 @@ def test_non_admin_backup_routes_403():
         headers=headers,
         files={"file": ("x.db", b"abc", "application/octet-stream")},
     ).status_code == 403
+
+
+def test_database_admin_ops(monkeypatch):
+    import gzip
+
+    from app import backup
+
+    client = make_client()
+    admin = auth_headers(client)
+    user = user_headers(client, "regular")
+    base = "/api/admin/database"
+    for method, suffix in [
+        ("GET", ""),
+        ("GET", "/distribution"),
+        ("POST", "/cleanup"),
+        ("POST", "/export"),
+    ]:
+        assert (
+            client.request(
+                method,
+                base + suffix,
+                headers=user,
+                json={"table": "error_logs", "before": "2025-01-01"},
+            ).status_code
+            == 403
+        )
+    db = client.app.state.db
+    db._conn.execute(
+        "INSERT INTO error_logs(level,message,created_at) VALUES('ERROR','hello','2024-01-01')"
+    )
+    db._conn.commit()
+    assert client.get(base, headers=admin).json()["logical"] > 0
+    assert client.get(base + "/distribution", headers=admin).json()["months"]
+    assert (
+        gzip.decompress(client.post(base + "/export", headers=admin, json={}).content)
+        == b""
+    )
+
+    def clean(**kwargs):
+        return client.post(
+            base + "/cleanup",
+            headers=admin,
+            json={"table": "error_logs", "before": "2025-01-01", **kwargs},
+        )
+
+    assert clean(table="posts").status_code == 422
+    plan = clean().json()
+    assert plan["count"] == 1
+    assert clean(apply=True, expected={}).status_code == 409
+    with monkeypatch.context() as patch:
+
+        def fail(_db):
+            raise backup.BackupError("failed")
+
+        patch.setattr(backup, "snapshot", fail)
+        assert clean(apply=True, expected=plan).status_code >= 400
+    assert clean().json() == plan
+    assert clean(apply=True, expected=plan).json()["changed"] == 1
+    assert clean().json()["count"] == 0

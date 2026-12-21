@@ -5958,6 +5958,10 @@ def create_api_router(
     def list_audit_logs(limit: int = 100):
         return db.list_admin_logs(limit=bounded_limit(limit))
 
+    from . import database_admin
+
+    database_admin.register(router, db, require_admin, _audit)
+
     def _backup_http(exc):
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
 

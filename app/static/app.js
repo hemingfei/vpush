@@ -5421,6 +5421,7 @@ const ADMIN_TAB_GROUPS = {
     { id: "logs", label: "推送记录" },
     { id: "audit", label: "操作日志" },
     { id: "images", label: "图片清理" },
+    { id: "database", label: "数据库运维" },
     { id: "backup", label: "备份" },
   ]},
   account: { label: "用户与注册", tabs: [
@@ -5483,7 +5484,7 @@ function updateNewsBadge() {
 // 各子页 loader 由对应视图工厂解构（运行时才解析，此处用箭头惰性引用避免 TDZ）
 const ADMIN_GROUP_LOADERS = {
   content: { dashboard: () => loadAdminDashboard(), kols: () => loadAdminKols(), vocab: () => loadAdminVocab(), requests: () => loadAdminRequests() },
-  ops: { posts: () => loadAdminPosts(), logs: () => loadAdminLogs(), audit: () => loadAdminAudit(), images: () => loadAdminImages(), backup: () => loadAdminBackup() },
+  ops: { posts: () => loadAdminPosts(), logs: () => loadAdminLogs(), audit: () => loadAdminAudit(), images: () => loadAdminImages(), database: () => infraView.loadDatabase(), backup: () => loadAdminBackup() },
   account: { users: () => loadAdminUsers(), codes: () => loadAdminCodes(), turnstile: () => loadAdminTurnstile() },
 };
 
