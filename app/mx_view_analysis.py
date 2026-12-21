@@ -707,16 +707,13 @@ def run_snapshot_batch(db, day, snapshot_at, window, kind="live", llm_config=Non
         limit = get_batch_size(db)
         base_after_id = 0 if kind == "backfill" else db.get_mx_view_cursor()
 
-        def _research_chunked(chunk_limit: int):
-            """按 chunk_limit 分块研判整个窗口，返回 (posts, merged, new_topics)。
+        posts: list[dict] = []
+        merged: dict[tuple, dict] = {}
+        new_topic_names: set[str] = set()
 
-            失败（LLM 无有效响应/输出截断/解析失败）抛 RuntimeError，由调用方
-            决定半减区块重试还是走失败路径；游标从批次起点重放，不串块。
-            """
-            posts: list[dict] = []
-            merged: dict[tuple, dict] = {}  # (kol_id, target_type, target_name) 跨块去重
-            topics: set[str] = set()
-            after_id = base_after_id
+        def _research_chunked(chunk_limit: int):
+            """只在本批内复用已验证的块。整批成功前不写数据库游标。"""
+            after_id = max((int(p["id"]) for p in posts), default=base_after_id)
             while True:
                 chunk = db.list_mx_posts_in_window(
                     day, window[0], window[1], after_id=after_id,
@@ -724,7 +721,6 @@ def run_snapshot_batch(db, day, snapshot_at, window, kind="live", llm_config=Non
                 )
                 if not chunk:
                     break
-                posts.extend(chunk)
                 raw = llm.research_viewpoints(chunk, hints, vocab, llm_config=llm_config,
                                               prompt_header=view_prompt)
                 if raw is None:
@@ -735,13 +731,12 @@ def run_snapshot_batch(db, day, snapshot_at, window, kind="live", llm_config=Non
                     # 后写覆盖：同 (kol,target) 跨块保留更晚（消息 id 更大）的表态，
                     # 首块旧观点不再压住块后段的最新立场
                     merged[(op["kol_id"], op["target_type"], op["target_name"])] = op
-                topics.update(chunk_topics)
+                new_topic_names.update(chunk_topics)
+                posts.extend(chunk)
                 if len(chunk) < chunk_limit:
                     break
                 after_id = max(int(p["id"]) for p in chunk)
-            return posts, merged, topics
 
-        posts: list[dict] = []
         try:
             hints = get_topic_hints(db)
             vocab = db.get_action_tag_vocabulary()
@@ -749,7 +744,7 @@ def run_snapshot_batch(db, day, snapshot_at, window, kind="live", llm_config=Non
             view_prompt = get_view_prompt(db)
             summary_prompt = get_summary_prompt(db)
             try:
-                posts, merged, new_topic_names = _research_chunked(limit)
+                _research_chunked(limit)
             except RuntimeError:
                 # 截断/解析失败：输入体量问题的概率最大，半减区块重试一次
                 # （600→300→…→50）；仍失败才走原有整批失败路径（游标不动）
@@ -758,7 +753,7 @@ def run_snapshot_batch(db, day, snapshot_at, window, kind="live", llm_config=Non
                 half = max(MIN_RESEARCH_CHUNK, limit // 2)
                 logger.warning("MX 观点研判失败，区块 %d→%d 半减重试 %s %s",
                                limit, half, day, snapshot_at)
-                posts, merged, new_topic_names = _research_chunked(half)
+                _research_chunked(half)
             valid = list(merged.values())
             if not posts:
                 db.finish_mx_view_batch(batch_id, "done", 0)

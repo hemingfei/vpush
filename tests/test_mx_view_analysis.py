@@ -1015,3 +1015,25 @@ def test_migrate_resume_from_persisted_days_after_crash(monkeypatch):
     assert db.get_setting(MX_TARGET_SPLIT_DONE_KEY) == "1"
     assert db.get_setting(MX_TARGET_SPLIT_DAYS_KEY) == ""  # 全部完成才清清单
     assert migrate_split_combined_target_names(db) is False
+
+
+def test_retry_keeps_validated_chunks(monkeypatch):
+    monkeypatch.setattr(mva, "MIN_RESEARCH_CHUNK", 1)
+    db = make_db()
+    day = "2026-09-04"
+    kol = db.add_kol("mx", "A", "room1")
+    for i in range(4):
+        db.insert_post(platform="mx", kol_id=kol, external_id=str(i), title="", url="",
+                       content="test", published_at=f"{day} 09:1{i + 6}:00")
+    db.set_setting(mva.MX_VIEW_BATCH_SIZE_KEY, "2")
+    calls = []
+
+    def research(posts, *args, **kwargs):
+        calls.append([p["id"] for p in posts])
+        return None if len(calls) == 2 else []
+
+    monkeypatch.setattr(mva.llm, "research_viewpoints", research)
+    result = mva.run_snapshot_batch(db, day=day, snapshot_at="09:20", window=("09:15", "09:20"))
+    assert result["message_count"] == 4
+    assert [len(chunk) for chunk in calls] == [2, 2, 1, 1]
+    assert calls[2] + calls[3] == calls[1]
