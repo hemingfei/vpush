@@ -1,8 +1,8 @@
 /* V Push Service Worker —— network-first：静态外壳离线可用，API 永不缓存 */
-const CACHE = "dav-shell-46c8fa7c81a4";
+const CACHE = "dav-shell-f1f44b0672e2";
 const SHELL = [
   "/",
-  "/app.f3aedcfe2f0f.js",
+  "/app.0cdc4cbe8ed7.js",
   // asset-modules:start
   "/core/dialog.7687bbb78d96.js",
   "/core/html.817ab2339b89.js",
