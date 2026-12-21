@@ -1161,6 +1161,21 @@ def notify_subscribers(
             client.close()
 
 
+def _fair_fetch_jobs(jobs):
+    """Interleave platforms without changing priority order within a platform."""
+    from collections import deque
+
+    queues = {}
+    for job in jobs:
+        queues.setdefault(job[0]["platform"], deque()).append(job)
+    active = deque(queues.values())
+    while active:
+        queue = active.popleft()
+        yield queue.popleft()
+        if queue:
+            active.append(queue)
+
+
 def poll_once(
     db: DB,
     fetchers: dict[str, Fetcher],
@@ -1229,13 +1244,11 @@ def poll_once(
 
     def _worker(job):
         kol, fetcher, state = job
-        client = httpx.Client(timeout=15)
-        try:
-            with platform_sem[kol["platform"]]:
-                # 同轮已有 worker 判定整平台故障时，不再让排队任务继续撞上游。
-                with platform_lock[kol["platform"]]:
-                    if now < state.skip_until:
-                        return
+        with platform_sem[kol["platform"]]:
+            with platform_lock[kol["platform"]]:
+                if now < state.skip_until:
+                    return
+            with httpx.Client(timeout=15) as client:
                 _fetch_kol_once(
                     db,
                     fetchers,
@@ -1261,11 +1274,17 @@ def poll_once(
                     stock_names,
                     stock_aliases,
                 )
-        finally:
-            client.close()
-
     with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as ex:
-        list(ex.map(_worker, jobs))
+        futures = [(job[0], ex.submit(_worker, job)) for job in _fair_fetch_jobs(jobs)]
+        for kol, future in futures:
+            try:
+                future.result()
+            except Exception:
+                logger.exception("Fetch worker failed platform=%s kol=%s", kol["platform"], kol["id"])
+                with platform_lock[kol["platform"]]:
+                    st = round_stats.setdefault(kol["platform"], {"ok": 0, "fail": 0})
+                    st["fail"] += 1
+                    st.update(kol=kol["name"], err="Fetch worker failed")
     for platform, st in round_stats.items():
         if st["ok"]:
             db.add_source_event(

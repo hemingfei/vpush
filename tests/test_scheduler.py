@@ -6090,3 +6090,29 @@ def test_ticker_digest_task_compiles_only_stale(tmp_path, monkeypatch):
     db.set_setting("ima_digest_daily_limit", "0")
     assert scheduler._run_ticker_digest_task() == 0
     assert len(calls) == 3
+
+
+def test_fetch_platform_fairness():
+    from app.scheduler import _fair_fetch_jobs
+
+    jobs = [({"platform": name}, i) for i, name in enumerate("aaabbc")]
+    assert [job[1] for job in _fair_fetch_jobs(jobs)] == [0, 3, 5, 1, 4, 2]
+
+
+def test_worker_exception_does_not_discard_round(monkeypatch):
+    from app.scheduler import SOURCE_FAILS_KEY
+
+    db = make_db()
+    add_kol_subscribed(db, "xueqiu", "one", "123")
+    kid = add_kol_subscribed(db, "weibo", "two", "456")
+    seen = []
+
+    def worker(db, fetchers, notifiers, states, kol, *args):
+        if kol["platform"] == "xueqiu":
+            raise RuntimeError("worker error")
+        seen.append(kol["id"])
+
+    monkeypatch.setattr("app.scheduler._fetch_kol_once", worker)
+    poll_once(db, {"xueqiu": FakeFetcher([]), "weibo": FakeFetcher([])}, [], interval_seconds=0)
+    assert seen == [kid]
+    assert db.get_setting(SOURCE_FAILS_KEY.format(platform="xueqiu")) == "1"
