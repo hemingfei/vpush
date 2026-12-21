@@ -439,7 +439,9 @@ def _normalize_post_images(rows: list[dict], db=None) -> list[dict]:
                 images = []
         else:
             images = []
-        row["images"] = imgbed.rewrite_urls(db, images) if db is not None else images
+        row["images"] = images
+    if db is not None:
+        imgbed.rewrite_post_images(db, rows)
     return rows
 
 
@@ -6473,12 +6475,11 @@ class DB:
         )
         if query is None:
             return []
-        images = _normalize_post_images(self._rows(*query), db=self)
-        rows = _sanitize_post_detail(_normalize_post_tags(images))
+        rows = self._rows(*query)
         for row in rows:
             if row.pop("_hide_images"):
                 row["images"] = []
-        return rows
+        return _sanitize_post_detail(_normalize_post_tags(_normalize_post_images(rows, db=self)))
 
     def list_daily_posts(
         self, kol_ids: list[int], since: str, limit: int = 15, user_id: int | None = None
@@ -6649,6 +6650,19 @@ class DB:
             )
             self._conn.commit()
             return cur.rowcount > 0
+
+    def hosted_image_urls(self, sources: list[str]) -> dict[str, str]:
+        result = {}
+        for start in range(0, len(sources), 500):
+            batch = sources[start:start + 500]
+            placeholders = ",".join("?" * len(batch))
+            rows = self._rows(
+                "SELECT source_url, hosted_url FROM hosted_images "
+                f"WHERE source_url IN ({placeholders}) AND status = 'ready' AND hosted_url != ''",
+                batch,
+            )
+            result.update((row["source_url"], row["hosted_url"]) for row in rows)
+        return result
 
     def hosted_image_url(self, source_url: str) -> str:
         url = (source_url or "").strip()

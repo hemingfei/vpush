@@ -110,9 +110,26 @@ def enqueue_urls(db, urls: list[str] | None) -> int:
     return queued
 
 
+def _mirror_candidate(raw: str) -> bool:
+    return bool(raw) and not public_url(raw) and is_source_url(raw) and not _is_video_url(raw)
+
+
+def rewrite_post_images(db, rows: list[dict]) -> None:
+    """Resolve each unique source once per page, preserving post and image order."""
+    unique = {}
+    for row in rows:
+        row["images"] = [url.strip() for url in row["images"] if isinstance(url, str)]
+        unique.update(dict.fromkeys(row["images"]))
+    sources = [url for url in unique if _mirror_candidate(url)]
+    if sources:
+        hosted = db.hosted_image_urls(sources)
+        for row in rows:
+            row["images"] = [hosted.get(url, url) for url in row["images"]]
+
+
 def display_url(db, url: str) -> str:
     raw = (url or "").strip()
-    if not raw or public_url(raw) or not is_source_url(raw) or _is_video_url(raw):
+    if not _mirror_candidate(raw):
         return raw
     hosted = db.hosted_image_url(raw)
     return hosted or raw

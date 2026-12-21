@@ -240,3 +240,27 @@ def test_purge_expired_keeps_local_when_remote_delete_fails(db, cfg, monkeypatch
     monkeypatch.setattr(imgbed, "_http_client", _client_factory(handler))
     assert imgbed.purge_expired(db) == 0
     assert db._rows("SELECT source_url FROM hosted_images")[0]["source_url"] == SOURCE
+
+
+def test_page_resolves_unique_images_in_bounded_batches(db, monkeypatch):
+    from app.db import _normalize_post_images
+
+    pending = SOURCE + "?pending"
+    video = SOURCE + ".mp4"
+    for url in (SOURCE, pending, video):
+        db.enqueue_hosted_image(url)
+    for url in (SOURCE, video):
+        db.mark_hosted_image(url, status="ready", hosted_url=HOSTED)
+    calls = []
+    original = db._rows
+
+    def read(sql, params):
+        calls.append(len(params))
+        return original(sql, params)
+
+    monkeypatch.setattr(db, "_rows", read)
+    rows = [{"images": [" " + SOURCE, video, pending, SOURCE, None]} for _ in range(100)]
+    rows.append({"images": [SOURCE + str(i) for i in range(499)]})
+    _normalize_post_images(rows, db)
+    assert calls == [500, 1]
+    assert all(row["images"] == [HOSTED, video, pending, HOSTED] for row in rows[:-1])
