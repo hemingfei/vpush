@@ -80,3 +80,12 @@ def test_telegram_transport_error_does_not_log_bot_token():
     with pytest.raises(httpx.ConnectError):
         notifier.send_text("test")
     assert token not in "\n".join(logging_setup.recent_logs(limit=500))
+
+
+def test_log_filter_stops_at_limit(monkeypatch):
+    monkeypatch.setattr(logging_setup, "_ring", ["old", "new"])
+    checked = []
+    monkeypatch.setattr(logging_setup, "_line_rank", lambda line: checked.append(line) or 40)
+    assert logging_setup.recent_logs(1, "ERROR") == ["new"]
+    assert checked == ["new"]
+    assert logging_setup.recent_logs(0) == []

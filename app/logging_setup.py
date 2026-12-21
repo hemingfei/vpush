@@ -8,6 +8,7 @@ import os
 import re
 import threading
 from collections import deque
+from itertools import islice
 from pathlib import Path
 
 LOG_FORMAT = "%(asctime)s.%(msecs)03d %(levelname)s %(name)s [%(threadName)s] %(message)s"
@@ -143,23 +144,29 @@ def recent_logs(limit: int = 200, level: str | None = None, q: str | None = None
 
     DEBUG 为精确匹配（只显示 DEBUG 行）；其余级别为「及以上」（ERROR+ 含 ERROR/CRITICAL）。
     """
+    if limit <= 0:
+        return []
     with _ring_lock:
-        lines = list(_ring)
-    if level:
-        want = level.upper()
-        exact = want == "DEBUG"  # DEBUG 行最稀缺且不会混入上级日志，选它时只显示 DEBUG
-        min_rank = getattr(logging, want, 0)
-        if not isinstance(min_rank, int):
-            min_rank = 0
-        lines = [
-            line for line in lines
-            if (r := _line_rank(line)) is not None
-            and (r == logging.DEBUG if exact else r >= min_rank)
-        ]
-    if q:
-        needle = q.lower()
-        lines = [line for line in lines if needle in line.lower()]
-    return list(reversed(lines[-limit:]))
+        if not level and not q:
+            return list(islice(reversed(_ring), limit))
+        lines = tuple(_ring)
+    want = (level or "").upper()
+    threshold = getattr(logging, want, 0)
+    if not isinstance(threshold, int):
+        threshold = 0
+    needle = q.lower() if q else ""
+    result = []
+    for line in reversed(lines):
+        if needle and needle not in line.lower():
+            continue
+        if level:
+            rank = _line_rank(line)
+            if rank is None or rank < threshold or (want == "DEBUG" and rank != logging.DEBUG):
+                continue
+        result.append(line)
+        if len(result) == limit:
+            break
+    return result
 
 
 def _line_rank(line: str) -> int | None:
