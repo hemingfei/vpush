@@ -6098,10 +6098,26 @@ def test_ticker_digest_task_compiles_only_stale(tmp_path, monkeypatch):
 
 
 def test_fetch_platform_fairness():
-    from app.scheduler import _fair_fetch_jobs
+    from app.scheduler import _run_fetch_jobs
 
-    jobs = [({"platform": name}, i) for i, name in enumerate("aaabbc")]
-    assert [job[1] for job in _fair_fetch_jobs(jobs)] == [0, 3, 5, 1, 4, 2]
+    # A third slow job must not take a thread while fast jobs are queued.
+    jobs = [({"platform": name}, i) for i, name in enumerate("a" * 20 + "b" * 20)]
+    release = threading.Event()
+    started = []
+    lock = threading.Lock()
+
+    def worker(job):
+        with lock:
+            started.append(job[1])
+            if job[1] == 39:
+                assert len([i for i in started if i < 20]) <= 2
+                release.set()
+        if job[1] < 20:
+            assert release.wait(5)
+
+    for _, future in _run_fetch_jobs(jobs, worker):
+        future.result()
+    assert sorted(started) == list(range(40))
 
 
 def test_worker_exception_does_not_discard_round(monkeypatch):

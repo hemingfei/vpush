@@ -1168,19 +1168,37 @@ def notify_subscribers(
             client.close()
 
 
-def _fair_fetch_jobs(jobs):
-    """Interleave platforms without changing priority order within a platform."""
-    from collections import deque
+def _run_fetch_jobs(jobs, worker):
+    """Reserve platform capacity before submitting, so waiting jobs consume no threads."""
+    from collections import Counter, deque
+    from concurrent.futures import FIRST_COMPLETED, wait
 
     queues = {}
     for job in jobs:
         queues.setdefault(job[0]["platform"], deque()).append(job)
-    active = deque(queues.values())
-    while active:
-        queue = active.popleft()
-        yield queue.popleft()
-        if queue:
-            active.append(queue)
+    ready = deque(queues)
+    running = Counter()
+    pending = {}
+    capacity = min(8, len(jobs), 2 * len(queues))
+    if not capacity:
+        return
+    with ThreadPoolExecutor(max_workers=capacity) as pool:
+        while ready or pending:
+            while ready and len(pending) < capacity:
+                platform = ready.popleft()
+                job = queues[platform].popleft()
+                pending[pool.submit(worker, job)] = job[0]
+                running[platform] += 1
+                if queues[platform] and running[platform] < 2:
+                    ready.append(platform)
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                kol = pending.pop(future)
+                platform = kol["platform"]
+                if running[platform] == 2 and queues[platform]:
+                    ready.append(platform)
+                running[platform] -= 1
+                yield kol, future
 
 
 def poll_once(
@@ -1242,7 +1260,6 @@ def poll_once(
         return
     # 并发抓取：跨平台并行、同平台最多 2 个并发
     platforms = {kol["platform"] for kol, _, _ in jobs}
-    platform_sem = {p: threading.Semaphore(2) for p in platforms}
     platform_lock = {p: threading.Lock() for p in platforms}
     # 本轮各平台 ok/fail 计数（稳定性事件表，避免每轮每个大V都记一条）
     round_stats: dict[str, dict] = {}
@@ -1251,47 +1268,45 @@ def poll_once(
 
     def _worker(job):
         kol, fetcher, state = job
-        with platform_sem[kol["platform"]]:
+        with platform_lock[kol["platform"]]:
+            if now < state.skip_until:
+                return
+        with httpx.Client(timeout=15) as client:
+            _fetch_kol_once(
+                db,
+                fetchers,
+                notifiers,
+                states,
+                kol,
+                fetcher,
+                state,
+                now,
+                interval_seconds,
+                priority_interval_seconds,
+                notifiers_config,
+                digest,
+                retry_queue,
+                platform_lock[kol["platform"]],
+                client,
+                dnd_buffer,
+                secondary_buffer,
+                round_stats,
+                llm_config,
+                tuning,
+                tag_rules,
+                stock_names,
+                stock_aliases,
+            )
+
+    for kol, future in _run_fetch_jobs(jobs, _worker):
+        try:
+            future.result()
+        except Exception:
+            logger.exception("Fetch worker failed platform=%s kol=%s", kol["platform"], kol["id"])
             with platform_lock[kol["platform"]]:
-                if now < state.skip_until:
-                    return
-            with httpx.Client(timeout=15) as client:
-                _fetch_kol_once(
-                    db,
-                    fetchers,
-                    notifiers,
-                    states,
-                    kol,
-                    fetcher,
-                    state,
-                    now,
-                    interval_seconds,
-                    priority_interval_seconds,
-                    notifiers_config,
-                    digest,
-                    retry_queue,
-                    platform_lock[kol["platform"]],
-                    client,
-                    dnd_buffer,
-                    secondary_buffer,
-                    round_stats,
-                    llm_config,
-                    tuning,
-                    tag_rules,
-                    stock_names,
-                    stock_aliases,
-                )
-    with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as ex:
-        futures = [(job[0], ex.submit(_worker, job)) for job in _fair_fetch_jobs(jobs)]
-        for kol, future in futures:
-            try:
-                future.result()
-            except Exception:
-                logger.exception("Fetch worker failed platform=%s kol=%s", kol["platform"], kol["id"])
-                with platform_lock[kol["platform"]]:
-                    st = round_stats.setdefault(kol["platform"], {"ok": 0, "fail": 0})
-                    st["fail"] += 1
-                    st.update(kol=kol["name"], err="Fetch worker failed")
+                st = round_stats.setdefault(kol["platform"], {"ok": 0, "fail": 0})
+                st["fail"] += 1
+                st.update(kol=kol["name"], err="Fetch worker failed")
     for platform, st in round_stats.items():
         if st["ok"]:
             db.add_source_event(
