@@ -527,10 +527,14 @@ class PushRetryQueue:
                     "key": key,
                 }
 
-    def due(self) -> list[dict]:
+    def due(self, *, claim: bool = False) -> list[dict]:
         now = time.monotonic()
         with self._lock:
-            return [item for item in list(self._items.values()) if item["next_at"] <= now]
+            ready = [item for item in self._items.values() if item["next_at"] <= now]
+            if claim:
+                for item in ready:
+                    item["next_at"] = float("inf")  # fail reschedules, drop removes
+            return ready
 
     def pending(self) -> int:
         with self._lock:
@@ -539,6 +543,8 @@ class PushRetryQueue:
     def fail(self, item: dict) -> bool:
         """记录一次重试失败；超过次数上限则移除，返回是否继续保留。"""
         with self._lock:
+            if self._items.get(item["key"]) is not item:
+                return False
             item["attempts"] += 1
             if item["attempts"] >= len(self.RETRY_DELAYS):
                 self._items.pop(item["key"], None)
@@ -548,7 +554,8 @@ class PushRetryQueue:
 
     def drop(self, item: dict) -> None:
         with self._lock:
-            self._items.pop(item["key"], None)
+            if self._items.get(item["key"]) is item:
+                del self._items[item["key"]]
 
 
 def _post_sort_key(post: Post) -> float:
@@ -3372,7 +3379,7 @@ class Scheduler:
 
     def _retry_due_pushes(self) -> None:
         """到点的失败推送补发；含同步网络与 DB 写，只能在 to_thread 里跑。"""
-        for item in self.retry_queue.due():
+        for item in self.retry_queue.due(claim=True):
             try:
                 self._retry_push(item)
             except Exception as exc:  # noqa: BLE001
@@ -3419,6 +3426,8 @@ class Scheduler:
         )
         try:
             notifier.notify(delivery_post)
+            # Delivery succeeded. Cleanup or audit failures must never resend it.
+            self.retry_queue.drop(item)
         finally:
             # 按用户重建的 notifier 持有独立 client，用完即关；
             # user_id 为 None 时复用全局 notifier，不能关它的连接
@@ -3434,7 +3443,6 @@ class Scheduler:
                     item["channel"], item["user_id"], post_id, orig_error,
                 )
             self.db.mark_failed_push_success(post_id, item["channel"], item["user_id"])
-        self.retry_queue.drop(item)
 
     def _flush_dnd_buffers(self, force: bool = False) -> None:
         """免打扰时段结束后，给每个用户补推一条汇总。"""

@@ -6116,3 +6116,19 @@ def test_worker_exception_does_not_discard_round(monkeypatch):
     poll_once(db, {"xueqiu": FakeFetcher([]), "weibo": FakeFetcher([])}, [], interval_seconds=0)
     assert seen == [kid]
     assert db.get_setting(SOURCE_FAILS_KEY.format(platform="xueqiu")) == "1"
+
+
+def test_retry_claim_and_stale_callback(monkeypatch):
+    monkeypatch.setattr(PushRetryQueue, "RETRY_DELAYS", (0, 0))
+    queue = PushRetryQueue()
+    post = make_post(1)
+    queue.add(post, "telegram")
+    item, = queue.due(claim=True)
+    assert not queue.due(claim=True)
+    assert queue.fail(item)
+    assert queue.due(claim=True) == [item]
+    queue.drop(item)
+    queue.add(post, "telegram")
+    queue.drop(item)
+    assert not queue.fail(item)
+    assert queue.pending() == 1
