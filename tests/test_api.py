@@ -1986,7 +1986,13 @@ def test_resolve_telegram_bot_parses_chat_id(monkeypatch):
     assert any("getUpdates" in u for u in calls)
 
 
-def test_login_rate_limit():
+def test_login_rate_limit(monkeypatch):
+    # 登录失败验证（DUMMY_HASH）单次要上百毫秒，真实时钟可能恰在测试中途跨过
+    # 5 分钟限流窗口边界：前几次失败记在旧窗口、末次检查落在新窗口计数清零，
+    # 429 变 401（CI gw1 实锤 16:24:58~16:25:00 跨界）。冻结时钟杜绝
+    from app import api as api_mod
+
+    monkeypatch.setattr(api_mod.time, "time", lambda: 1_800_000_000.0)
     client = make_client()
     for _ in range(8):
         assert client.post("/api/auth/login", json={"username": "nobody", "password": "wrong123"}).status_code == 401
@@ -4362,7 +4368,11 @@ def test_stats_returns_source_stability_fields():
     assert "push_alert_last_at" in data["alerts"]
 
 
-def test_login_rate_limit_blocks_after_8_failures():
+def test_login_rate_limit_blocks_after_8_failures(monkeypatch):
+    # 同 test_login_rate_limit：冻结时钟避免 5 分钟窗口边界把计数劈成两半
+    from app import api as api_mod
+
+    monkeypatch.setattr(api_mod.time, "time", lambda: 1_800_000_000.0)
     client = make_client()
     user_headers(client, "victim")
     for _ in range(8):
@@ -4392,8 +4402,12 @@ def test_rate_limit_cleanup_removes_expired_entries():
     _prune_window_dict({}, window=3600, now=now, max_entries=1000)
 
 
-def test_xff_spoof_cannot_bypass_rate_limit_without_trust_proxy():
+def test_xff_spoof_cannot_bypass_rate_limit_without_trust_proxy(monkeypatch):
     """未显式信任反代时，伪造 X-Forwarded-For 不能绕过限流。"""
+    # 同 test_login_rate_limit：冻结时钟避免 5 分钟窗口边界把计数劈成两半
+    from app import api as api_mod
+
+    monkeypatch.setattr(api_mod.time, "time", lambda: 1_800_000_000.0)
     client = make_client()
     user_headers(client, "victim")
     for i in range(8):
@@ -4411,8 +4425,12 @@ def test_xff_spoof_cannot_bypass_rate_limit_without_trust_proxy():
     assert r.status_code == 429
 
 
-def test_xff_trusted_when_trust_proxy_enabled():
+def test_xff_trusted_when_trust_proxy_enabled(monkeypatch):
     """显式信任反代后，X-Forwarded-For 才作为分桶依据。"""
+    # 同 test_login_rate_limit：冻结时钟避免 5 分钟窗口边界把计数劈成两半
+    from app import api as api_mod
+
+    monkeypatch.setattr(api_mod.time, "time", lambda: 1_800_000_000.0)
     cfg = Config()
     cfg.web.trust_proxy = True
     client = make_client(config=cfg)
@@ -4436,7 +4454,11 @@ def test_xff_trusted_when_trust_proxy_enabled():
     ).status_code == 401
 
 
-def test_register_failures_count_toward_limit():
+def test_register_failures_count_toward_limit(monkeypatch):
+    # 同 test_login_rate_limit：冻结时钟避免 5 分钟窗口边界把计数劈成两半
+    from app import api as api_mod
+
+    monkeypatch.setattr(api_mod.time, "time", lambda: 1_800_000_000.0)
     client = make_client()
     for _ in range(8):
         r = client.post(
@@ -4463,7 +4485,11 @@ def test_login_success_clears_failure_count():
     assert client.post("/api/auth/login", json={"username": "victim", "password": "bad"}).status_code == 401
 
 
-def test_login_locked_ip_rejects_even_correct_password():
+def test_login_locked_ip_rejects_even_correct_password(monkeypatch):
+    # 同 test_login_rate_limit：冻结时钟避免 5 分钟窗口边界把计数劈成两半
+    from app import api as api_mod
+
+    monkeypatch.setattr(api_mod.time, "time", lambda: 1_800_000_000.0)
     client = make_client()
     user_headers(client, "victim")
     for _ in range(8):
