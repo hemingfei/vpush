@@ -4502,6 +4502,8 @@ def test_img_proxy_fetches_image(monkeypatch):
     """图片代理只允许应用实际使用的受信图床。"""
     import httpx as _httpx
 
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["93.184.216.34"])
+
     fake_resp = _httpx.Response(200, content=b"\xff\xd8\xfffakejpeg", headers={"content-type": "image/jpeg"})
 
     class FakeClient:
@@ -4533,6 +4535,8 @@ def test_img_proxy_rejects_non_image(monkeypatch):
     """图片代理：非图片内容（如 HTML）拒绝返回。"""
     import httpx as _httpx
 
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["93.184.216.34"])
+
     fake_resp = _httpx.Response(200, content=b"<html>not an image</html>", headers={"content-type": "text/html"})
 
     class FakeClient:
@@ -4561,6 +4565,8 @@ def test_img_proxy_rejects_non_image(monkeypatch):
 def test_img_proxy_streams_video_range(monkeypatch):
     """视频代理透传 Range，返回 206 + Content-Range，供 <video> 拖进度。"""
     import httpx as _httpx
+
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["93.184.216.34"])
 
     seen = {}
     body = b"V" * 1024
@@ -4613,6 +4619,8 @@ def test_img_proxy_streams_video_range(monkeypatch):
 def test_img_proxy_bounds_open_video_range(monkeypatch):
     """无上限 Range 不能整段转发：105MB QuickTime 的 moov 在尾，截断谎报长度会让播放器停在 0:00。"""
     import httpx as _httpx
+
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["93.184.216.34"])
 
     from app.api import IMAGE_PROXY_VIDEO_MAX_BYTES, IMAGE_PROXY_VIDEO_PROBE_BYTES
 
@@ -4668,6 +4676,8 @@ def test_img_proxy_bounds_open_video_range(monkeypatch):
 
 def test_img_proxy_rejects_html_masquerading_as_mp4(monkeypatch):
     import httpx as _httpx
+
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["93.184.216.34"])
 
     fake_resp = _httpx.Response(
         200, content=b"<html>nope</html>", headers={"content-type": "text/html"}
@@ -4815,6 +4825,8 @@ def test_img_proxy_rejects_unlisted_public_host():
 def test_img_proxy_stops_reading_after_limit(monkeypatch):
     import httpx as _httpx
 
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["93.184.216.34"])
+
     class FakeResp:
         status_code = 200
 
@@ -4863,6 +4875,8 @@ def test_img_proxy_rejects_unsafe_url(monkeypatch):
 def test_img_proxy_whitelisted_host_bypasses_dns_hijack(monkeypatch):
     """白名单图床（pbs.twimg.com）：DNS 被劫持到透明代理网段时仍能转发。"""
     import httpx as _httpx
+
+    monkeypatch.setattr("app.url_safety._resolve_host_ips", lambda host: ["198.19.0.1"])
 
     fake_resp = _httpx.Response(200, content=b"\xff\xd8\xffok", headers={"content-type": "image/jpeg"})
 
