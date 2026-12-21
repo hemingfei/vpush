@@ -2758,7 +2758,7 @@ function tlBadgeAvatarsHtml(posts, max = 3) {
     seen.add(key);
     if (avs.length >= max) break;
     avs.push(p.avatar_url && !_deadImgUrls.has(p.avatar_url)
-      ? `<img src="${escapeHtml(p.avatar_url)}" alt="" data-av-name="${escapeHtml(p.kol_name)}" data-av-class="ph" onerror="avatarImgError(this)">`
+      ? `<img loading="lazy" decoding="async" src="${escapeHtml(p.avatar_url)}" alt="" data-av-name="${escapeHtml(p.kol_name)}" data-av-class="ph" onerror="avatarImgError(this)">`
       : `<span class="ph">${escapeHtml(avatarText(p.kol_name))}</span>`);
   }
   return avs.join("");
@@ -3588,9 +3588,10 @@ function renderLiveFeed() {
   if (!feed) return;
   const allPosts = _livePosts;
   const posts = liveFilteredPosts();
+  const dateBucket = createFeedDateBucket();
   const grouped = new Map();
   for (const p of posts) {
-    const bucket = feedDateBucket(p.published_at);
+    const bucket = dateBucket(p.published_at);
     if (!grouped.has(bucket)) grouped.set(bucket, []);
     grouped.get(bucket).push(p);
   }
@@ -3623,11 +3624,12 @@ function renderTimelineFeed() {
   for (const id of [..._tlExpanded]) {
     if (!visibleIds.has(id)) _tlExpanded.delete(id);
   }
+  const dateBucket = createFeedDateBucket();
   const grouped = new Map();
   for (const p of posts) {
     let bucket;
     try {
-      bucket = feedDateBucket(p.published_at);
+      bucket = dateBucket(p.published_at);
     } catch (e) {
       bucket = "未知时间";
     }
@@ -3746,20 +3748,18 @@ function fmtPublished(s, clockOnly = false) {
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${clock}`;
 }
 
-function feedDateBucket(s) {
-  const d = parsePublished(s);
-  if (!d) return "更早";
-  const now = new Date();
-  const p = (n) => String(n).padStart(2, "0");
-  const dateKey = (x) => `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
-  const today = dateKey(now);
-  const yesterday = dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
-  const key = dateKey(d);
-  if (key === today) return "今天";
-  if (key === yesterday) return "昨天";
-  // 今年内按具体日期分组（如 8月3日），跨年才归入「更早」
-  if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日`;
-  return "更早";
+function createFeedDateBucket(now = new Date()) {
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  return (s) => {
+    const d = parsePublished(s);
+    if (!d) return "更早";
+    if (sameDay(d, now)) return "今天";
+    if (sameDay(d, yesterday)) return "昨天";
+    if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日`;
+    return "更早";
+  };
 }
 
 function postFiles(post) {
@@ -3975,7 +3975,7 @@ function postCard(post) {
         <div class="post-images">
           ${images.slice(0, 4).map((img) => (/\.(mp4|webm)(\?|$)/i.test(img) ? `
             <video class="post-video" src="${escapeHtml(imgSrcFor(img))}" controls playsinline preload="none"></video>` : `
-            <a class="post-img-link" href="#" onclick="event.preventDefault();openLightbox(this.querySelector('img'))" aria-label="查看${escapeHtml(post.kol_name)}的配图"><img src="${escapeHtml(imgSrcFor(img))}" loading="lazy" alt="${escapeHtml(post.kol_name)} 的配图" onerror="imgOnError(this)"></a>`)).join("")}
+            <a class="post-img-link" href="#" onclick="event.preventDefault();openLightbox(this.querySelector('img'))" aria-label="查看${escapeHtml(post.kol_name)}的配图"><img src="${escapeHtml(imgSrcFor(img))}" loading="lazy" decoding="async" alt="${escapeHtml(post.kol_name)} 的配图" onerror="imgOnError(this)"></a>`)).join("")}
           ${images.length > 4 ? `<span class="post-images-more">+${images.length - 4}</span>` : ""}
         </div>` : ""}
       ${postFiles(post).map((f) => {
