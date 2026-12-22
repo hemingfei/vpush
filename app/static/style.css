@@ -1187,6 +1187,31 @@ a.kol-card-head:hover .kol-card-info .name { color: var(--color-accent-text); }
 }
 .group-head .g-count { color: var(--color-text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 
+/* 订阅广场：按可用宽度排布，手机保留大触控区。 */
+.home-panel .kol-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 214px), 1fr));
+  gap: 10px;
+}
+.home-panel .group-head { margin: 8px 0 0; padding: 5px 10px; }
+.home-panel .group-head:first-child { margin-top: 0; }
+@media (min-width: 769px) {
+  .section-panel.home-panel { padding: 16px; }
+  .home-head { margin-bottom: 12px; }
+  .home-head > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+  .home-head .section-meta { margin: 0; }
+  .home-panel .kol-card { padding: 10px; gap: 8px; border-radius: 12px; }
+  .home-panel .kol-card-head { gap: 8px; align-items: center; }
+  .home-panel .kol-avatar { width: 36px; height: 36px; font-size: 16px; }
+  .home-panel .kol-card-info .name { font-size: 14px; line-height: 1.35; }
+  .home-panel .kol-card-meta { margin-top: 2px; gap: 2px 6px; }
+  .home-panel .kol-card-info .tag { padding: 0 5px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .home-panel .kol-card-actions { gap: 5px; }
+  .home-panel .kol-card-actions button { height: 32px; min-height: 32px; }
+  .home-panel .kol-card-actions .btn-sub { padding: 0 6px; }
+  .home-panel .kol-card-actions :is(.fav-btn, .kol-del) { width: 32px; min-width: 32px; }
+}
+
+
 /* 分类 chips */
 .home-cats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .home-filter-content {
