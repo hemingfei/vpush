@@ -2483,9 +2483,14 @@ function renderRooms(seq) {
   const root = $(".rooms"), all = $("#room-all"), search = $("#room-search");
   const list = $("#room-list"), feed = $("#room-posts");
   let rooms = [], active = null, listVersion = 0, postVersion = 0;
+  const unread = new Set(), arrivals = new Map();
   const valid = () => routeStillActive(seq) && root.isConnected && state.token;
   const bottom = () => { feed.scrollTop = feed.scrollHeight; };
   $("#room-latest").onclick = bottom;
+  feed.addEventListener("scroll", () => {
+    if (feed.clientHeight && feed.scrollHeight - feed.clientHeight - feed.scrollTop < 80 &&
+        unread.delete(active?.id)) draw();
+  });
   $("#room-back").onclick = () => root.classList.remove("reading");
   feed.addEventListener("load", () => {
     if (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 100) bottom();
@@ -2501,7 +2506,8 @@ function renderRooms(seq) {
         ${avatarHtml(r.name, r.avatar_url, r.platform)}
         <span class="room-info"><b>${escapeHtml(r.name)}</b>
         <small>${escapeHtml(r.preview || (r.post_id ? "[媒体消息]" : "暂无消息"))}</small></span>
-        <time>${fmtPublished(r.published_at).replace(/^今天 /, "").replace(/:\d\d$/, "")}</time>
+        <time>${fmtPublished(r.published_at).replace(/^今天 /, "").replace(/:\d\d$/, "")}
+          ${unread.has(r.id) ? '<span class="room-unread">新消息</span>' : ""}</time>
       </button>`).join("") || emptyState(q ? "没有匹配的直播间" : all.checked ? "暂无直播间" : "暂无订阅，打开「显示未订阅」浏览其他房间");
   }
 
@@ -2624,14 +2630,23 @@ function renderRooms(seq) {
       if (initialized) params.set("since_id", rooms.reduce((id, r) => Math.max(id, r.post_id || 0), 0));
       const updates = await api("/api/rooms?" + params, { signal: AbortSignal.timeout(15000) });
       if (!valid() || version !== listVersion) return;
-      let next = updates;
-      if (initialized) {
-        if (!updates.length && active && !retry) return;
-        const byId = new Map(rooms.map(r => [r.id, r]));
-        for (const r of updates) byId.set(r.id, r);
-        next = [...byId.values()].sort((a, b) => b.subscribed - a.subscribed ||
-          feedPubTimeMs(b) - feedPubTimeMs(a) || b.post_id - a.post_id || a.id - b.id);
+      if (initialized && !updates.length && active && !retry) return;
+      const previous = new Map(rooms.map((r, i) => [r.id, i]));
+      const byId = new Map(initialized ? rooms.map(r => [r.id, r]) : []);
+      for (const r of updates) {
+        const old = rooms[previous.get(r.id)];
+        if (r.post_id && (old ? r.post_id > (old.post_id || 0) : initialized)) {
+          if (!r.subscribed) arrivals.set(r.id, r.post_id);
+          if (r.id !== active?.id || !feed.clientHeight ||
+              feed.scrollHeight - feed.clientHeight - feed.scrollTop >= 80) unread.add(r.id);
+        }
+        byId.set(r.id, r);
       }
+      // 置顶区沿用进入时的顺序，全量核对也保留未订阅区的到达顺序。
+      const next = [...byId.values()].sort((a, b) =>
+        b.subscribed - a.subscribed ||
+        (!a.subscribed && (arrivals.get(b.id) || 0) - (arrivals.get(a.id) || 0)) ||
+        (previous.get(a.id) ?? rooms.length) - (previous.get(b.id) ?? rooms.length));
       const reconcile = !initialized;
       if (reconcile) lastFull = Date.now();
       initialized = true;
@@ -2646,7 +2661,7 @@ function renderRooms(seq) {
     } finally {
       if (valid() && version === listVersion) {
         busy = false;
-        if (!document.hidden) timer = setTimeout(refresh, queued ? 250 : 60000);
+        if (!document.hidden) timer = setTimeout(refresh, queued ? 250 : 2000);
       }
     }
   }
@@ -2661,6 +2676,7 @@ function renderRooms(seq) {
     const room = rooms.find(r => r.id === Number(e.target.closest("[data-room]")?.dataset.room));
     if (!room) return;
     root.classList.add("reading");
+    unread.delete(room.id);
     if (active?.id !== room.id || retry) select(room, true);
     else bottom();
     draw();
@@ -4146,6 +4162,9 @@ function postCard(post) {
   const room = isRoute("rooms");
   const avatar = avatarHtml(post.kol_name, post.avatar_url, post.platform);
   const holdings = post.platform === "mx" && mxHoldingsInScope(post.kol_id);
+  const roomHoldings = room && holdings
+    ? `type="button" data-kol-id="${Number(post.kol_id) || 0}" onclick="mxcOpenDrawer(this.dataset.kolId)" title="查看预估持仓"`
+    : "";
   const safeUrl = /^https?:\/\//i.test(post.url || "") ? post.url : "#";
   // 本会话已确认失效的配图直接过滤，重渲染不再为死链重建 <img>
   const images = (Array.isArray(post.images) ? post.images : []).filter((u) => u && !_deadImgUrls.has(u));
@@ -4173,10 +4192,11 @@ function postCard(post) {
   return `
     <div class="post-item" data-post-id="${post.id}">
       <div class="p-header">
-        ${room && holdings ? `<button type="button" class="room-holdings" data-kol-id="${Number(post.kol_id) || 0}"
-          onclick="mxcOpenDrawer(this.dataset.kolId)" aria-label="查看${escapeHtml(post.kol_name)}的预估持仓" title="查看预估持仓">${avatar}</button>` : avatar}
+        ${roomHoldings ? `<button class="room-holdings" ${roomHoldings} aria-label="查看${escapeHtml(post.kol_name)}的预估持仓">${avatar}</button>` : avatar}
         <div class="p-name-line">
-          <a class="p-name" href="/kol/${post.kol_id}" title="${escapeHtml(post.kol_name)}">${escapeHtml(post.kol_name)}</a>
+          ${roomHoldings ? `<button class="p-name" ${roomHoldings}>${escapeHtml(post.kol_name)}</button>`
+            : room ? `<span class="p-name">${escapeHtml(post.kol_name)}</span>`
+            : `<a class="p-name" href="/kol/${post.kol_id}" title="${escapeHtml(post.kol_name)}">${escapeHtml(post.kol_name)}</a>`}
           <span class="p-platform" data-platform="${escapeHtml(post.platform)}" title="${escapeHtml(PLATFORM_LABELS[post.platform] || post.platform)}">
             ${PLATFORM_ICONS[post.platform] || ""}
           </span>
@@ -4224,8 +4244,8 @@ function postCard(post) {
         ${!room && post.category_name ? `<span class="cat">${escapeHtml(post.category_name)}</span>` : ""}
         ${!room && post.post_type === "reply" ? `<span class="cat">回复</span>` : ""}
         ${room ? "" : renderPostTagChips(post.tags, post.view_directions, post.pending_tags)}
-        <div class="p-meta-actions">
-        ${room ? "" : `<button type="button" class="cat cat-export post-card-export" onclick="exportPostCard(${post.id}, event)" aria-label="图卡分享" title="图卡分享">图卡分享 ${IMAGE_CARD_ICON}</button>`}
+        ${room ? "" : `<div class="p-meta-actions">
+        <button type="button" class="cat cat-export post-card-export" onclick="exportPostCard(${post.id}, event)" aria-label="图卡分享" title="图卡分享">图卡分享 ${IMAGE_CARD_ICON}</button>
         ${(post.platform === "mx" && state.user?.can_mx_action_mark) ? `<a href="#" data-post-id="${post.id}"
              onclick="event.preventDefault();openActionMarkModal(${post.id})"
              title="人工标注该消息的个股操作（建仓/加仓/减仓/清仓/非操作），修正预估持仓">标注 ${CHEVRON_RIGHT_ICON}</a>` : ""}
@@ -4233,8 +4253,8 @@ function postCard(post) {
           ? `<a href="#" data-raw-label="${escapeHtml(RAW_MODAL_LABELS[post.platform])}"
                onclick="event.preventDefault();openRawModal(${post.id}, this.dataset.rawLabel)"
                title="查看${escapeHtml(RAW_MODAL_LABELS[post.platform])}原始消息">查看原始消息 ${CHEVRON_RIGHT_ICON}</a>`
-          : room ? "" : `<a class="cat" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener" aria-label="查看原文" title="查看原文">查看原文 ${EXTERNAL_LINK_ICON}</a>`}
-        </div>
+          : `<a class="cat" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener" aria-label="查看原文" title="查看原文">查看原文 ${EXTERNAL_LINK_ICON}</a>`}
+        </div>`}
       </div>
     </div>`;
 }

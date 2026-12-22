@@ -6434,6 +6434,7 @@ html:not(.theme-dark) .ai-form-select option {
 }
 #room-list time { align-self: flex-start; font-size: var(--text-xs); }
 .room-info { flex: 1; min-width: 0; }
+#room-list .room-unread { display: block; margin-top: 4px; color: var(--color-accent); font-weight: 600; }
 .room-info > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-info small { margin-top: 4px; }
 .rooms .kol-avatar { width: 40px; height: 40px; border-radius: 11px; }
@@ -6446,7 +6447,7 @@ html:not(.theme-dark) .ai-form-select option {
 #room-posts .p-header > :first-child {
   position: absolute; top: 0; left: 0; width: 40px; height: 40px;
 }
-#room-posts .room-holdings {
+#room-posts .room-holdings, #room-posts button.p-name {
   display: block; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer;
 }
 #room-posts .room-holdings:hover { box-shadow: 0 0 0 2px var(--color-accent); }

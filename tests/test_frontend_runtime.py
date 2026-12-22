@@ -1977,11 +1977,48 @@ def test_room_message_bubble_and_holdings(page: Page, static_origin: str, width)
     feed = page.locator("#room-posts")
     expect(feed.locator(".room-bubble")).to_contain_text("消息")
     expect(feed.locator(".p-meta .cat")).to_have_text(["加仓", "示例"])
-    expect(feed.locator(".p-meta a")).to_have_text(["标注", "查看原始消息"])
+    expect(feed.locator(".p-meta-actions")).to_have_count(0)
     assert feed.evaluate("el => el.scrollWidth <= el.clientWidth")
     page.evaluate("window.mxcOpenDrawer = id => window.openedKol = id")
     feed.locator(".room-holdings").click()
     assert page.evaluate("window.openedKol") == "42"
+    page.evaluate("window.openedKol = null")
+    feed.locator(".p-name").click()
+    assert page.evaluate("window.openedKol") == "42"
+    expect(feed).to_be_visible()
+
+
+def test_rooms_poll_and_pin_order(page: Page, static_origin: str):
+    install_badge_reader_bootstrap(page)
+    page.set_viewport_size({"width": 1200, "height": 800})
+    rooms = [
+        dict(id=i, name=f"Room {i}", platform="mx", subscribed=i <= 2, post_id=i, preview="old")
+        for i in range(1, 5)
+    ]
+    changed = [dict(rooms[1], post_id=6, preview="pin"), dict(rooms[3], post_id=5, preview="fresh")]
+
+    def listing(route):
+        url = route.request.url
+        if "include_all=true" not in url:
+            route.fulfill(json=rooms[:2])
+        elif "since_id" in url:
+            route.fulfill(json=changed if "since_id=4" in url else [])
+        else:
+            route.fulfill(json=rooms)
+
+    page.route("**/api/rooms?*", listing)
+    page.route("**/api/kols/*/posts?*", lambda route: route.fulfill(json=[]))
+    page.goto(static_origin)
+    page.evaluate("go('rooms')")
+    expect(page.locator("[data-room]")).to_have_count(2)
+    page.locator("#room-all").check()
+    expect(page.locator(".room-info b")).to_have_text(["Room 1", "Room 2", "Room 3", "Room 4"])
+    expect(page.locator(".room-unread")).to_have_count(2, timeout=4500)
+    expect(page.locator(".room-info b")).to_have_text(["Room 1", "Room 2", "Room 4", "Room 3"])
+    expect(page.locator("#room-name")).to_have_text("Room 1")
+    page.locator("[data-room='4']").click()
+    expect(page.locator("[data-room='4'] .room-unread")).to_have_count(0)
+    expect(page.locator("[data-room='2'] .room-unread")).to_be_visible()
 
 
 def test_rooms_toggle_and_mobile_navigation(page: Page, static_origin: str):
