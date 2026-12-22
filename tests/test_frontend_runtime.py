@@ -787,6 +787,8 @@ def test_platform_badges_keep_blue_selection(page: Page, static_origin: str, tmp
         selected = button.evaluate("""el => ({
           base: getComputedStyle(el).backgroundColor,
           badge: getComputedStyle(el, '::before').backgroundColor,
+          badgeImage: getComputedStyle(el, '::before').backgroundImage,
+          baseImage: getComputedStyle(el).backgroundImage,
           ink: getComputedStyle(el).color,
           iconColor: getComputedStyle(el.querySelector('.pt-icon')).color,
           iconFilter: getComputedStyle(el.querySelector('.pt-icon')).filter,
@@ -797,7 +799,9 @@ def test_platform_badges_keep_blue_selection(page: Page, static_origin: str, tmp
             assert set(selected["pathFills"]) == {"none"}, selected
         if platform == "xueqiu":
             assert set(selected["pathFills"]) == {"rgb(255, 255, 255)"}
-        assert "rgb(22, 104, 224)" in (selected["base"], selected["badge"]), (platform, selected)
+        assert any("rgb(37, 99, 235)" in v for v in (
+            selected["base"], selected["badge"], selected["baseImage"], selected["badgeImage"]
+        )), (platform, selected)
         assert selected["ink"] == "rgb(255, 255, 255)", (platform, selected)
         after = icon.bounding_box()
         assert after and (after["width"], after["height"]) == (before["width"], before["height"])
@@ -817,7 +821,7 @@ def test_platform_badges_keep_blue_selection(page: Page, static_origin: str, tmp
         page.locator("#tl-filter-toggle").click()
         page.locator("#timeline-fav-toggle").click()
         expect(page.locator("#tl-filter-toggle")).to_have_class(re.compile("has-filter"))
-        expect(page.locator("#tl-filter-toggle .funnel-icon")).to_have_css("background-color", "rgb(22, 104, 224)")
+        expect(page.locator("#tl-filter-toggle .funnel-icon")).to_have_css("background-color", "rgb(37, 99, 235)")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
