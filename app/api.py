@@ -2756,6 +2756,19 @@ def create_api_router(
         return rows
 
     # ---- 目录与订阅 ----
+    @router.get("/rooms")
+    def rooms(include_all: bool = False, since_id: int | None = None, user: dict = Depends(get_current_user)):
+        rows = db.list_rooms(user["id"], include_all, since_id)
+        if not rows:
+            return []
+        rows = filter_plaza_kol_rows(db, rows)
+        if not user["is_admin"]:
+            visible = db.visible_kol_ids(user["id"])
+            rows = [row for row in rows if row["id"] in visible]
+        for row in rows:
+            row.pop("extra_data", None)
+        return rows
+
     @router.get("/catalog")
     def catalog(platform: str | None = None, category_id: int | None = None, user: dict = Depends(get_current_user)):
         if is_plaza_hidden(db, platform):

@@ -574,6 +574,8 @@ function clearSessionCaches() {
   if (ciccView) ciccView.reset();
   clearImaPdfUrl();
   if (typeof stopTimelinePoll === "function") stopTimelinePoll();
+  stopRoomUpdates?.();
+  stopRoomUpdates = null;
   // 飞书扫码轮询不能跨会话存活：登出后它会每秒拿旧 token 打 401 循环
   if (typeof stopFeishuPersonalPoll === "function") stopFeishuPersonalPoll();
   fsPersonalState.owner = null;
@@ -710,6 +712,7 @@ function avatarHtml(name, url, platform) {
 const NAV = [
   { group: "订阅", items: [
     { route: "timeline", icon: LIST_ICON, label: "最新动态" },
+    { route: "rooms", icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 1-2Z"/><path d="M8 11h1m3 0h1m3 0h1"/></svg>', label: "直播间" },
     { route: "news", icon: NEWS_ICON, label: "财经资讯", badge: "news" },
     { route: "mx-views", icon: MX_VIEWS_ICON, label: "观点研判" },
     { route: "holdings", icon: HOLDINGS_ICON, label: "持股研判" },
@@ -1511,6 +1514,7 @@ function ensureVersionRefreshCheck() {
 
 function renderTopbar(user) {
   $("#topbar-user").innerHTML = `
+    ${isRoute("timeline") ? '<a class="room-entry" href="/rooms">直播间</a>' : ""}
     <button class="theme-toggle-btn" id="theme-toggle-btn" onclick="cycleTheme()" aria-label="切换主题" title="切换主题"></button>
     <div class="user-chip">
       <div class="user-avatar">${escapeHtml(avatarText(user.username))}</div>
@@ -2457,6 +2461,145 @@ function tlPickSource(source) {
   stopTimelinePoll();
   if ($("#tl-feed-panel")) syncTimelineSourceView();
   else renderTimeline(routeRenderSeq);
+}
+
+let stopRoomUpdates;
+function renderRooms(seq) {
+  $("#main").innerHTML = `
+    <section class="rooms">
+      <aside>
+        <header><strong>直播间 <small id="room-count"></small></strong>
+          <label><input type="checkbox" role="switch" id="room-all">显示未订阅</label>
+        </header>
+        <input type="search" id="room-search" placeholder="搜索大 V 或最新消息" aria-label="搜索直播间">
+        <div id="room-list"></div>
+      </aside>
+      <div class="room-thread">
+        <header><button id="room-back">‹ 房间列表</button><strong id="room-name">选择直播间</strong>
+          <button id="room-latest">回到最新 ↓</button></header>
+        <div id="room-posts"></div>
+      </div>
+    </section>`;
+  const root = $(".rooms"), all = $("#room-all"), search = $("#room-search");
+  const list = $("#room-list"), feed = $("#room-posts");
+  let rooms = [], active = null, listVersion = 0, postVersion = 0;
+  const valid = () => routeStillActive(seq) && root.isConnected && state.token;
+  const bottom = () => { feed.scrollTop = feed.scrollHeight; };
+  $("#room-latest").onclick = bottom;
+  $("#room-back").onclick = () => root.classList.remove("reading");
+  feed.addEventListener("load", () => {
+    if (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 100) bottom();
+  }, true);
+
+  function draw() {
+    const q = search.value.trim().toLowerCase();
+    const rows = rooms.filter(r => (r.name + " " + r.preview).toLowerCase().includes(q));
+    $("#room-count").textContent = rows.length + " 个房间";
+    list.innerHTML = rows.map((r, i) => `
+      ${!i || rows[i-1].subscribed !== r.subscribed ? `<h3>${r.subscribed ? "已订阅 · 置顶" : "未订阅"}</h3>` : ""}
+      <button data-room="${r.id}" aria-pressed="${active?.id === r.id}">
+        ${avatarHtml(r.name, r.avatar_url, r.platform)}
+        <span class="room-info"><b>${escapeHtml(r.name)}</b>
+        <small>${escapeHtml(r.preview || (r.post_id ? "[媒体消息]" : "暂无消息"))}</small></span>
+        <time>${fmtPublished(r.published_at).replace(/^今天 /, "").replace(/:\d\d$/, "")}</time>
+      </button>`).join("") || emptyState(q ? "没有匹配的直播间" : all.checked ? "暂无直播间" : "暂无订阅，打开「显示未订阅」浏览其他房间");
+  }
+
+  async function select(room, reset) {
+    active = room;
+    const version = ++postVersion;
+    $("#room-name").textContent = room?.name || "选择直播间";
+    if (reset) feed.innerHTML = room ? emptyState("加载中…") : "";
+    if (!room) return;
+    try {
+      const posts = await api(`/api/kols/${room.id}/posts?limit=100`);
+      if (!valid() || version !== postVersion) return;
+      const follow = reset || feed.scrollHeight - feed.clientHeight - feed.scrollTop < 80;
+      const anchor = !follow && [...feed.children].find(el => el.getBoundingClientRect().bottom > feed.getBoundingClientRect().top);
+      const top = anchor && anchor.getBoundingClientRect().top;
+      _kolPagePosts = posts;
+      _kolPosts.splice(0, _kolPosts.length, ...posts);
+      feed.innerHTML = posts.length ? posts.slice().reverse().map(postCard).join("") : emptyState("暂无消息");
+      const same = anchor && feed.querySelector(`[data-post-id="${anchor.dataset.postId}"]`);
+      if (same) feed.scrollTop += same.getBoundingClientRect().top - top;
+      else bottom();
+    } catch (err) {
+      if (!valid() || version !== postVersion) return;
+      feed.innerHTML = emptyState("加载失败，将自动重试");
+      active = null;
+    }
+  }
+
+  let timer, busy = false, queued = false, initialized = false;
+  const events = new AbortController();
+  stopRoomUpdates = () => {
+    clearTimeout(timer);
+    events.abort();
+  };
+  async function refresh(full = false) {
+    if (!valid()) return;
+    clearTimeout(timer);
+    if (busy && !full) {
+      queued = true;
+      return;
+    }
+    busy = true;
+    queued = false;
+    if (full) initialized = false;
+    const version = ++listVersion;
+    try {
+      const params = new URLSearchParams({ include_all: String(all.checked) });
+      if (initialized) params.set("since_id", rooms.reduce((id, r) => Math.max(id, r.post_id || 0), 0));
+      const updates = await api("/api/rooms?" + params, { signal: AbortSignal.timeout(15000) });
+      if (!valid() || version !== listVersion) return;
+      let next = updates;
+      if (initialized) {
+        if (!updates.length && active) return;
+        const byId = new Map(rooms.map(r => [r.id, r]));
+        for (const r of updates) byId.set(r.id, r);
+        next = [...byId.values()].sort((a, b) => b.subscribed - a.subscribed ||
+          feedPubTimeMs(b) - feedPubTimeMs(a) || b.post_id - a.post_id || a.id - b.id);
+      }
+      initialized = true;
+      const room = next.find(r => r.id === active?.id) || next[0];
+      const reset = active?.id !== room?.id;
+      if (reset || room?.post_id !== active?.post_id) select(room, reset);
+      rooms = next;
+      draw();
+    } catch (err) {
+      if (valid() && version === listVersion && !rooms.length) list.innerHTML = emptyState("刷新失败，将自动重试");
+    } finally {
+      if (valid() && version === listVersion) {
+        busy = false;
+        if (!document.hidden) timer = setTimeout(refresh, queued ? 250 : 60000);
+      }
+    }
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearTimeout(timer);
+    else refresh(true);
+  }, { signal: events.signal });
+  navigator.serviceWorker?.addEventListener("message", e => {
+    if (e.data?.type === "vpush-update" && !document.hidden) refresh();
+  }, { signal: events.signal });
+  list.onclick = e => {
+    const room = rooms.find(r => r.id === Number(e.target.closest("[data-room]")?.dataset.room));
+    if (!room) return;
+    root.classList.add("reading");
+    if (active?.id !== room.id) select(room, true);
+    else bottom();
+    draw();
+  };
+  search.oninput = draw;
+  all.onchange = () => {
+    if (!all.checked) {
+      rooms = rooms.filter(r => r.subscribed);
+      if (!active?.subscribed) select(rooms[0], true);
+      draw();
+    }
+    refresh(true);
+  };
+  refresh();
 }
 
 async function renderTimeline(seq) {
@@ -6563,7 +6706,7 @@ if (window.matchMedia) {
 // ---------- 路由 ----------
 let routeRenderSeq = 0; // 每次路由切换递增；异步渲染完成后凭此丢弃过期响应
 const SPA_PREFIXES = new Set([
-  "timeline", "home", "combinations", "mysubs", "settings", "news",
+  "timeline", "rooms", "home", "combinations", "mysubs", "settings", "news",
   "search", "kol", "more", "admin", "zsxq", "ima-documents", "knowledge", "ticker",
   "mx-views", "holdings", "mx-kol",
 ]);
@@ -7501,6 +7644,8 @@ async function router() {
   stopSettingsPoll();
   stopStatsTimer();
   stopTimelinePoll();
+  stopRoomUpdates?.();
+  stopRoomUpdates = null;
   // 离开 智囊团页：关 SSE 连接、停时钟/兜底轮询（重进页面时会重建）
   mxvTeardown();
   // 离开 持股研判页：同样关 SSE/兜底轮询，防 EventSource 与 60s 定时器跨页泄漏
@@ -7575,6 +7720,7 @@ async function router() {
       return;
     }
     else if (page === "timeline") await renderTimeline(renderSeq);
+    else if (page === "rooms") renderRooms(renderSeq);
     else if (page === "mx-views") await renderMxViews(renderSeq);
     else if (page === "holdings") await renderHoldings(renderSeq);
     else if (page === "mx-kol") await renderMxKolHoldings(Number(param), renderSeq);

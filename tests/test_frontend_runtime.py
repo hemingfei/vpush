@@ -1953,3 +1953,40 @@ def test_news_read_all_undo_restores_list(page: Page, static_origin: str):
     calls = page.evaluate("window.__newsRequests")
     assert any(call["url"].endswith("/api/news/read-all/undo") or "/api/news/read-all/undo" in call["url"] for call in calls)
     assert any(call.get("method", "").upper() == "POST" and "/read-all/undo" in call["url"] for call in calls)
+
+
+def test_rooms_toggle_and_mobile_navigation(page: Page, static_origin: str):
+    install_badge_reader_bootstrap(page)
+    rooms = [
+        dict(id=i, name=f"Room {i}", platform="xueqiu", subscribed=i == 1, post_id=i, preview=f"msg{i}")
+        for i in (1, 2)
+    ]
+    page.route("**/api/rooms?*", lambda route: route.fulfill(
+        json=rooms if "include_all=true" in route.request.url else rooms[:1]
+    ))
+    def posts(route):
+        r = rooms[int(urlsplit(route.request.url).path.split("/")[3]) - 1]
+        route.fulfill(json=[
+            dict(id=r["id"], kol_id=r["id"], kol_name=r["name"], platform="xueqiu", content=r["preview"])
+        ])
+
+    page.route("**/api/kols/*/posts?*", posts)
+    page.goto(static_origin)
+    page.evaluate("go('rooms')")
+    expect(page.locator("#room-posts")).to_contain_text("msg1")
+    expect(page.locator("[data-room]")).to_have_count(1)
+    updated = dict(rooms[0], post_id=3, preview="new message")
+    page.route("**/api/rooms?include_all=false&since_id=1", lambda route: route.fulfill(json=[updated]))
+    page.evaluate("""navigator.serviceWorker.dispatchEvent(
+        new MessageEvent('message', {data: {type: 'vpush-update'}}))""")
+    expect(page.locator("#room-list")).to_contain_text("new message")
+    page.locator("#room-all").check()
+    page.locator("[data-room='2']").click(timeout=4000)
+    expect(page.locator("#room-posts")).to_contain_text("msg2")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.locator("#room-back").click(timeout=4000)
+    page.locator("#room-all").uncheck()
+    expect(page.locator("[data-room]")).to_have_count(1)
+    page.locator("[data-room='1']").click(timeout=4000)
+    expect(page.locator("#room-posts")).to_be_visible()
+    expect(page.locator("#room-posts")).to_contain_text("msg1")

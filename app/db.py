@@ -1310,6 +1310,7 @@ CREATE INDEX IF NOT EXISTS idx_proxies_expires ON proxies(expires_at);
 
 -- 性能索引：帖子/日志/订阅按数据量增长后的高频查询
 CREATE INDEX IF NOT EXISTS idx_posts_kol_id ON posts(kol_id);
+CREATE INDEX IF NOT EXISTS idx_posts_room_latest ON posts(kol_id, published_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_fetched_at ON posts(fetched_at);
 CREATE INDEX IF NOT EXISTS idx_posts_published_at ON posts(published_at);
 CREATE INDEX IF NOT EXISTS idx_posts_kol_id_id ON posts(kol_id, id DESC);
@@ -6322,6 +6323,32 @@ class DB:
             except Exception:
                 self._conn.rollback()
                 raise
+
+    def list_rooms(self, user_id: int, include_all: bool, since_id: int | None = None) -> list[dict]:
+        """按订阅分组，每个房间只取最新可见帖的摘要，排序与大V动态一致。"""
+        # 先用主键缩小候选房间，再按发布时间判断，避免补录历史帖顶到前面。
+        changed = ""
+        params = (user_id, include_all)
+        if since_id is not None:
+            changed = " AND k.id IN (SELECT kol_id FROM posts WHERE id > ?) AND p.id > ?"
+            params += (since_id, since_id)
+        return self._rows(
+            f"""
+            SELECT k.id, k.name, k.avatar_url, k.platform, k.extra_data,
+                   s.id IS NOT NULL AS subscribed, p.id AS post_id, p.published_at,
+                   substr(coalesce(nullif(p.title, ''), p.content, ''), 1, 100) AS preview
+            FROM kols k
+            LEFT JOIN subscriptions s ON s.kol_id = k.id AND s.user_id = ?
+            LEFT JOIN posts p ON p.id = (
+                SELECT id FROM posts WHERE kol_id = k.id
+                AND coalesce(blocked, 0) = 0 AND coalesce(hidden, 0) = 0
+                ORDER BY published_at DESC, id DESC LIMIT 1
+            )
+            WHERE k.enabled = 1 AND (? OR s.id IS NOT NULL) {changed}
+            ORDER BY subscribed DESC, p.published_at DESC, p.id DESC, k.id
+            """,
+            params,
+        )
 
     def list_posts(
         self,

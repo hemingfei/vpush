@@ -1,8 +1,8 @@
 /* V Push Service Worker —— network-first：静态外壳离线可用，API 永不缓存 */
-const CACHE = "dav-shell-52318d083c94";
+const CACHE = "dav-shell-65e7a96a4e4a";
 const SHELL = [
   "/",
-  "/app.7d8533fca766.js",
+  "/app.d24cc88dfc47.js",
   // asset-modules:start
   "/core/dialog.7687bbb78d96.js",
   "/core/html.817ab2339b89.js",
@@ -28,7 +28,7 @@ const SHELL = [
   "/views/post-card-export.27dbd2f5c5fa.js",
   "/views/push-settings.44b214df22ef.js",
   // asset-modules:end
-  "/style.5e03f958b540.css",
+  "/style.a107527be7b0.css",
   "/mx-views.c676e4943480.css",
   "/holdings.7270168e6a4f.css",
   "/mx-kol-holdings.a2574defb0f4.css",
@@ -81,6 +81,10 @@ self.addEventListener("push", (e) => {
   } catch {
     data = { body: e.data ? e.data.text() : "" };
   }
+  // 仅通知页面有变化，消息内容仍由页面按当前登录用户的权限拉取。
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(windows => {
+    for (const client of windows) client.postMessage({ type: "vpush-update" });
+  }));
   e.waitUntil(self.registration.showNotification(data.title || "VPush", {
     body: data.body || "",
     icon: "/icon-192.png",

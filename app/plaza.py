@@ -99,7 +99,10 @@ def kol_plaza_hidden(db: DB, kol: dict | None) -> bool:
 
 def filter_plaza_kol_rows(db: DB, rows: list[dict]) -> list[dict]:
     """大V行的广场可见性过滤：平台隐藏 + MX 房间级 show_in_plaza。"""
-    return [row for row in rows if not kol_plaza_hidden(db, row)]
+    return [
+        row for row in filter_plaza_rows(db, rows)
+        if row.get("platform") != "mx" or _kol_extra(row).get("show_in_plaza") is not False
+    ]
 
 
 def set_plaza_visibility(db: DB, updates: dict[str, str]) -> list[dict]:

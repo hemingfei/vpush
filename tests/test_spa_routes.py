@@ -21,7 +21,7 @@ def _app_js_url() -> str:
 def test_spa_prefixes_serve_index_html():
     client = make_client("spa.db")
     app_js = _app_js_url()
-    for path in ("/timeline", "/home", "/admin/kols", "/kol/123", "/search", "/zsxq", "/ima-documents", "/knowledge", "/ticker/NVDA", "/news", "/news/123", "/mx-views"):
+    for path in ("/timeline", "/rooms", "/home", "/admin/kols", "/kol/123", "/search", "/zsxq", "/ima-documents", "/knowledge", "/ticker/NVDA", "/news", "/news/123", "/mx-views"):
         resp = client.get(path)
         assert resp.status_code == 200, path
         assert "text/html" in resp.headers.get("content-type", "")

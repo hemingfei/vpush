@@ -6391,7 +6391,67 @@ html:not(.theme-dark) .ai-form-select option {
   .news-article-modal-content .news-article-head h1 { font-size: 22px; }
   .news-article-modal-content .news-article-body { font-size: 16px; padding-top: 16px; }
 }
+/* 直播间 */
+.room-entry { display: none; }
+.page-main:has(> .rooms) { padding: 0; }
+.rooms {
+  display: grid;
+  grid-template-columns: clamp(270px, 25vw, 360px) minmax(0, 1fr);
+  height: calc(100dvh - 56px - var(--safe-top));
+  background: var(--color-surface);
+}
+.rooms aside, .room-thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.rooms aside { border-right: var(--border-default); }
+.rooms header {
+  display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 0 16px;
+  border-bottom: var(--border-default); font-size: 17px;
+}
+.rooms header strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rooms label, .rooms small, .rooms time, #room-list h3 { font-size: 12px; color: var(--color-text-muted); font-weight: 400; }
+.rooms label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+#room-all {
+  appearance: none; width: 30px; height: 18px; border-radius: 10px;
+  background: var(--color-text-muted); padding: 3px; cursor: pointer;
+}
+#room-all::before { content: ""; display: block; width: 12px; height: 12px; background: white; border-radius: 50%; }
+#room-all:checked { background: var(--color-accent); }
+#room-all:checked::before { transform: translateX(12px); }
+#room-search {
+  margin: 12px; border: var(--border-default); padding: 9px 12px; border-radius: 8px;
+  color: var(--color-text); background: var(--color-bg);
+}
+#room-list, #room-posts { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+#room-list h3 { margin: 0; padding: 7px 16px; background: var(--color-bg-muted); font-weight: 600; }
+#room-list button {
+  display: flex; align-items: center; gap: 10px; text-align: left; width: 100%;
+  padding: 13px 14px; background: transparent; border: none; border-bottom: var(--border-soft);
+  font: inherit; color: var(--color-text); cursor: pointer;
+}
+#room-list button:hover { background: var(--color-surface-hover); }
+#room-list button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  box-shadow: inset 3px 0 var(--color-accent);
+}
+#room-list time { align-self: flex-start; font-size: 11px; }
+.room-info { flex: 1; min-width: 0; }
+.room-info > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-info small { margin-top: 4px; }
+.rooms .kol-avatar { width: 40px; height: 40px; border-radius: 11px; }
+.room-thread header button { border: none; background: transparent; color: var(--color-accent-text); cursor: pointer; }
+#room-back { display: none; }
+#room-posts { background: var(--color-bg-muted); padding: 20px; }
+#room-posts .post-item {
+  width: fit-content; max-width: min(100%, 820px); margin-bottom: 16px; padding: 14px 18px;
+  background: var(--color-surface); border: var(--border-default); border-radius: 4px 14px 14px;
+  box-shadow: var(--shadow-xs);
+}
 @media (max-width: 768px) {
+  .room-entry { display: inline-flex; align-items: center; min-height: 44px; }
+  .rooms { grid-template-columns: 100%; height: calc(100dvh - 130px - var(--safe-top) - var(--safe-bottom)); }
+  .rooms.reading aside, .rooms:not(.reading) .room-thread { display: none; }
+  #room-back { display: block; }
+  #room-posts { padding: 12px; }
+
   .news-read-all { position: relative; width: 44px; min-height: 44px; padding: 0; }
   .news-read-all span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .news-unread-toggle { height: 36px; padding: 0 10px; }

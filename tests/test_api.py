@@ -3575,6 +3575,43 @@ def test_pagination_limits_are_bounded():
     assert len(client.get("/api/posts?limit=10&offset=-5", headers=headers).json()) == 3
 
 
+def test_rooms_pin_subscriptions_and_sort_by_visible_publication():
+    client = make_client()
+    headers = user_headers(client, "roomreader")
+    db = client.app.state.db
+    uid = client.get("/api/me", headers=headers).json()["id"]
+    a, b, c, private = [db.add_kol("xueqiu", name, name) for name in "abcd"]
+    db.update_kol(private, is_private=True)
+    for kid in (a, b):
+        db.add_subscription(uid, kid)
+
+    def post(kid, day):
+        return db.insert_post("xueqiu", kid, str(day), "", str(day), "", f"2026-01-{day:02d}")
+
+    post(a, 1)
+    post(b, 2)
+    post(c, 3)
+    db.set_post_hidden(post(a, 4), True)
+
+    def rooms(all_rooms=False):
+        return client.get("/api/rooms", params={"include_all": all_rooms}, headers=headers).json()
+
+    assert [r["id"] for r in rooms()] == [b, a]
+    assert [r["id"] for r in rooms(True)] == [b, a, c]
+    cursor = max(r["post_id"] for r in rooms(True))
+
+    def changes():
+        return client.get("/api/rooms", params={"since_id": cursor, "include_all": True}, headers=headers).json()
+
+    post(private, 7)
+    db.insert_post("xueqiu", b, "backfill", "", "old", "", "2025-12-31")
+    assert changes() == []
+    post(a, 6)
+    post(a, 5)
+    assert [r["preview"] for r in changes()] == ["6"]
+    assert [r["preview"] for r in rooms(True)] == ["6", "2", "3"]
+
+
 def test_kol_posts_search_by_keyword():
     """大V动态页搜索框：q 命中 title/content，空 q / 纯空格回到全量列表。"""
     client = make_client()
