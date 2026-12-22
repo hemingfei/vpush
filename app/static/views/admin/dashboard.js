@@ -266,7 +266,6 @@ export function createAdminDashboardView(dependencies) {
           <div class="cfg-save-row">
             <button type="button" class="btn-normal" id="pc-save" onclick="savePollingConfig()">保存抓取设置</button>
           </div>
-          <p class="section-meta"><a href="/admin/knowledge" onclick="event.preventDefault();go('admin/knowledge')">IMA 与知识星球设置已移至研报设置</a></p>
         </section>
       </div>
       <div id="st-cookies" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-cookies" style="display:none">
@@ -310,7 +309,88 @@ export function createAdminDashboardView(dependencies) {
             ${tw.set && !tw.from_env ? `<button type="button" class="btn-ghost danger" onclick="clearSavedCookie('twitter','X')" aria-label="清除 X Cookie">清除</button>` : ""}
           </div>
         </section>
-        <p class="section-meta"><a href="/admin/knowledge" onclick="event.preventDefault();go('admin/knowledge')">IMA 与知识星球设置已移至研报设置</a></p>
+        <section class="section-panel">
+        <header class="section-head"><div><h2 class="section-title">知识星球</h2>
+        <p class="section-meta">Cookie 与抓取分开保存，互不覆盖。</p></div></header>
+        <div class="ima-source-stack">
+        <div class="ima-source-block">
+          <header class="ima-source-block-head"><div><h3 class="ima-source-title">Cookie</h3>
+          <p class="section-meta">${cookieUpdatedLabel(zq)}${zq.preview ? ` · 预览 ${escapeHtml(zq.preview)}` : ""}。登录 wx.zsxq.com 复制整串（含 zsxq_access_token）。</p></div></header>
+          <label class="field-label" for="zq-cookie">知识星球 Cookie</label>
+          <textarea id="zq-cookie" class="form-control cookie-paste" rows="3" placeholder="zsxq_access_token=..."></textarea>
+          <div class="ima-credential-actions toolbar">
+            <button type="button" class="btn-normal" onclick="saveZsxqCookie()">保存知识星球 Cookie</button>
+            <button type="button" class="btn-ghost" onclick="pasteCookieField('zq-cookie')">从剪贴板填入</button>
+            ${zq.set && !zq.from_env ? `<button type="button" class="btn-ghost danger" onclick="clearSavedCookie('zsxq','知识星球')" aria-label="清除知识星球 Cookie">清除</button>` : ""}
+          </div>
+        </div>
+        <div class="ima-source-block">
+          <header class="ima-source-block-head"><div><h3 class="ima-source-title">抓取</h3>
+          <p class="section-meta">日常只开关评论和预缓存；翻页、间隔、App 通道在高级里。</p></div></header>
+          <div class="cfg-group cfg-group--zsxq">
+            <div class="cfg-fields">
+              <label class="cfg-field cfg-check" title="新帖自动抓评论入库（可一并推送）；旧帖不动">
+                <input id="pc-zq-comments" type="checkbox" ${s.polling_config.zsxq_fetch_comments ? "checked" : ""}>
+                <span class="cfg-flag-text">
+                  <span>抓取评论</span>
+                  <span class="cfg-check-desc">新主题的评论在抓帖时一并入库</span>
+                </span>
+              </label>
+              <label class="cfg-field cfg-check" title="抓到新帖时就把 PDF 拉到本地；默认关闭，点开再下，省日限">
+                <input id="pc-zq-prefetch" type="checkbox" ${s.polling_config.zsxq_prefetch_files ? "checked" : ""}>
+                <span class="cfg-flag-text">
+                  <span>抓取时预缓存附件</span>
+                  <span class="cfg-check-desc">打开后新帖 PDF 会立刻落到本地，费配额；默认点开再下</span>
+                </span>
+              </label>
+            </div>
+            <details class="ks-advanced">
+              <summary class="cfg-group-title">${CHEVRON_RIGHT_ICON}<span>高级（翻页、间隔、App 通道）</span></summary>
+              <div class="cfg-fields">
+                <label class="cfg-field" title="每星球每轮最多翻几页，每页 20 条">
+                  <span>单轮翻页<span class="cfg-unit">页</span></span>
+                  <input id="pc-zq-pages" type="number" class="form-control" min="1" max="20" value="${s.polling_config.zsxq_max_pages ?? 3}">
+                </label>
+                <label class="cfg-field" title="列表/详情请求间隔，过短容易触发 1059">
+                  <span>请求间隔<span class="cfg-unit">秒</span></span>
+                  <input id="pc-zq-delay" type="number" class="form-control" min="0.2" max="10" step="0.1" value="${s.polling_config.zsxq_fetch_delay_seconds ?? 1}">
+                </label>
+                <label class="cfg-field" title="附件 download_url 请求间隔，过短容易撞日限">
+                  <span>附件间隔<span class="cfg-unit">秒</span></span>
+                  <input id="pc-zq-file-delay" type="number" class="form-control" min="0.2" max="10" step="0.1" value="${s.polling_config.zsxq_file_delay_seconds ?? 1}">
+                </label>
+                <label class="cfg-field" title="单主题评论最多翻几页（每页 20 条）">
+                  <span>评论翻页<span class="cfg-unit">页</span></span>
+                  <input id="pc-zq-comment-pages" type="number" class="form-control" min="1" max="10" value="${s.polling_config.zsxq_max_comment_pages ?? 3}">
+                </label>
+                <label class="cfg-field" title="每轮最多发起的评论请求数，保护限流">
+                  <span>评论预算<span class="cfg-unit">次/轮</span></span>
+                  <input id="pc-zq-comment-budget" type="number" class="form-control" min="1" max="200" value="${s.polling_config.zsxq_comment_budget ?? 30}">
+                </label>
+                <label class="cfg-field cfg-check" title="用 App 通道请求头（xiaomiquan UA + X-Request-Id/X-Version）代替浏览器头；默认关，等你复测日限差异确认有收益再开">
+                  <input id="pc-zq-app" type="checkbox" ${s.polling_config.zsxq_app_channel ? "checked" : ""}>
+                  <span class="cfg-flag-text">
+                    <span>App 通道头</span>
+                    <span class="cfg-check-desc">伪称 Android 客户端请求；与 web 通道共用账号配额</span>
+                  </span>
+                </label>
+                <label class="cfg-field cfg-field--wide" title="App 通道 UA 里的设备标识：Android 版本 + 品牌_型号，空格自动压成下划线">
+                  <span>设备标识<span class="cfg-unit">RELEASE BRAND_MODEL</span></span>
+                  <input id="pc-zq-app-device" type="text" class="form-control" maxlength="64" value="${escapeHtml(s.polling_config.zsxq_app_device ?? "16 OnePlus_PJD110")}">
+                </label>
+              </div>
+            </details>
+            <div class="cfg-foot">
+              <p class="muted" id="zq-cache-stat">附件缓存 ${zcSize} / ${zc.files || 0} 个文件</p>
+              <div class="toolbar">
+                <button type="button" class="btn-ghost" onclick="purgeZsxqCache()">清理未引用</button>
+                <button type="button" class="btn-normal" id="pc-zq-save" onclick="saveZsxqPollingConfig()">保存星球设置</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        </div>
+      </section>
       </div>
     <div id="st-mx" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-mx" style="display:none">
       <section class="section-panel">

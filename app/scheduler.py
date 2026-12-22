@@ -110,7 +110,6 @@ SOURCE_HEALTH_MIN_ATTEMPTS = 10  # 24h 尝试次数门槛，够多才评估成�
 SOURCE_HEALTH_LOW_RATE = 70.0  # 24h 成功率低于此值告警
 SOURCE_HEALTH_SILENT_HOURS = 6  # 超过 N 小时无成功抓取判定「整体静默」
 SOURCE_HEALTH_CHECK_INTERVAL = 600  # 主循环里每 10 分钟检查一次
-CICC_ALERT_CHECK_INTERVAL = 600  # 中金存储告警/通知检查节流
 WEIBO_QR_RENEWAL_COOLDOWN = 15 * 60
 PROXY_TICK_INTERVAL = 60
 # 外链图片补缓存：采集时下载失败的帖子图片事后重试转本地，每 30 分钟一小批
@@ -2472,15 +2471,11 @@ class Scheduler:
         self._last_report_extract = 0.0
         self._report_extract_running = False
         self._report_extract_lock = threading.Lock()
-        self._last_ima_digest = time.monotonic()
-        self._ima_digest_running = False
         self._last_digest_flush = time.monotonic()
         self._last_xueqiu_probe = time.monotonic()
         self._last_cookie_keepalive = time.monotonic()
         self._last_retry = 0.0
         self._last_health_check = time.monotonic()
-        self._last_cicc_alert_check = 0.0
-        self._last_knowledge_notify = 0.0
         self._last_news_notify = 0.0
         self._last_proxy_tick = 0.0
         self._last_mx_view_check = 0.0
@@ -3146,26 +3141,6 @@ class Scheduler:
                 )
             except Exception:  # noqa: BLE001
                 logger.exception("数据源健康告警异常")
-        if now_mono - self._last_cicc_alert_check >= CICC_ALERT_CHECK_INTERVAL:
-            self._last_cicc_alert_check = now_mono
-            try:
-                from .cicc_alerts import maybe_check_cicc
-
-                await asyncio.to_thread(
-                    maybe_check_cicc, self.db, self.notifiers, self.notifiers_config
-                )
-            except Exception:  # noqa: BLE001
-                logger.exception("中金存储告警异常")
-        if now_mono - self._last_knowledge_notify >= 60:
-            self._last_knowledge_notify = now_mono
-            try:
-                from .knowledge_notify import maybe_notify_knowledge_keywords
-
-                await asyncio.to_thread(
-                    maybe_notify_knowledge_keywords, self.db, self.notifiers_config
-                )
-            except Exception:  # noqa: BLE001
-                logger.exception("研报关键词提醒异常")
         if now_mono - self._last_news_notify >= 60:
             self._last_news_notify = now_mono
             try:
@@ -3241,42 +3216,6 @@ class Scheduler:
                 logger.info("清理未激活用户 %d 人", removed_users)
         except Exception:  # noqa: BLE001
             logger.exception("未激活用户清理失败")
-        # 研报结构化抽取（每小时一批，LLM 离线批处理；失败不影响主流程）
-        extract_interval = int(self.db.get_setting("report_extract_interval_seconds") or 3600)
-        if self._report_extract_due(now_mono, extract_interval) and not self._report_extract_running:
-            # 大批次单轮可达 20-30 分钟：后台任务化，主循环的采集/推送不被阻塞
-            self._last_report_extract = now_mono
-            self._report_extract_running = True
-
-            async def _run_extract_round():
-                try:
-                    done = await asyncio.to_thread(self._run_report_extraction_task)
-                    if done:
-                        logger.info("研报结构化抽取本轮完成 %d 篇", done)
-                except Exception:  # noqa: BLE001
-                    logger.exception("研报结构化抽取异常")
-                finally:
-                    self._report_extract_running = False
-
-            asyncio.create_task(_run_extract_round(), name="report-extraction")
-
-        # 标的聚合编译（每小时一批，LLM 跨文档汇编；源研报没变就不重编）
-        if now_mono - self._last_ima_digest > 3600 and not self._ima_digest_running:
-            self._last_ima_digest = now_mono
-            self._ima_digest_running = True
-
-            async def _run_digest_round():
-                try:
-                    done = await asyncio.to_thread(self._run_ticker_digest_task)
-                    if done:
-                        logger.info("标的综述编译本轮完成 %d 个", done)
-                except Exception:  # noqa: BLE001
-                    logger.exception("标的综述编译异常")
-                finally:
-                    self._ima_digest_running = False
-
-            asyncio.create_task(_run_digest_round(), name="ima-ticker-digest")
-
         # 定期清理过期帖子（默认每 6 小时检查一次）；保留天数后台可调，
         # 与其他抓取设置同走 config_* 覆盖（0 = 不删除）
         if now_mono - self._last_cleanup > 6 * 3600:

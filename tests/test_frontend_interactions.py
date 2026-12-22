@@ -63,9 +63,7 @@ def test_ima_modules_receive_cross_module_dependencies():
     for dependency in ("isAdminSettingsPath,", "currentLocalLibraries,", "focusCookieField,"):
         assert dependency in collector[:collector.index("function imaMountCacheKey")]
     assert "_localLibsLast" not in collector
-    knowledge_call = app[app.index("createAdminKnowledgeView({"):]
     collector_call = app[app.index("createAdminImaCollectorView({"):]
-    assert "REFRESH_ICON," in knowledge_call[:knowledge_call.index("});")]
     assert "FOLDER_ICON," in collector_call[:collector_call.index("});")]
     for dependency in ("isAdminSettingsPath,", "currentLocalLibraries:", "focusCookieField,"):
         assert dependency in collector_call[:collector_call.index("});")]
@@ -1391,7 +1389,7 @@ def test_admin_content_group_tabs_and_redirects():
     """后台 IA：侧边栏 5 条目、三容器页签、旧路由重定向、审批角标贯通。"""
     src = APP_JS.read_text()
     # 侧边栏拍平：5 个条目，无折叠组
-    for route in ("admin/content", "admin/stats", "admin/knowledge", "admin/ops", "admin/account"):
+    for route in ("admin/content", "admin/stats", "admin/ops", "admin/account"):
         assert f'route: "{route}"' in src
     assert 'group: "管理"' in src
     assert "subs:" not in src.split("const NAV =")[1].split("];")[0]
@@ -1430,7 +1428,7 @@ def test_stats_cookie_repair_deep_link():
     assert "/admin/stats?tab=" in _fn_body("switchStatsTab")
     assert "statsTabFromHash()" in _fn_body("loadAdminStats")
     assert "saveTwitterCookie()" in _fn_body("loadAdminStats")
-    assert "saveZsxqCookie()" in _fn_body("loadAdminKnowledge")
+    assert "saveZsxqCookie()" in _fn_body("loadAdminStats")
     assert "pasteCookieField('xq-cookie')" in _fn_body("loadAdminStats")
     banner = _fn_body("cookieRepairBanner")
     assert "go('admin/stats?tab=cookies')" in banner
@@ -1665,14 +1663,14 @@ def test_cookie_clear_is_confirmed_delete_and_hidden_when_unset():
     assert "clearSavedCookie('weibo'" in render
     assert "clearSavedCookie('twitter'" in render
     assert "clearSavedCookie('ima'" not in knowledge
-    assert "clearSavedCookie('zsxq'" in knowledge
+    assert "clearSavedCookie('zsxq'" in render
     assert "from_env" in render
     assert "btn-ghost danger" in render
     assert 'aria-label="清除雪球 Cookie"' in render
     assert 'aria-label="清除微博 Cookie"' in render
     assert 'aria-label="清除 X Cookie"' in render
     assert 'aria-label="清除 IMA Cookie"' not in knowledge
-    assert 'aria-label="清除知识星球 Cookie"' in knowledge
+    assert 'aria-label="清除知识星球 Cookie"' in render
     assert ">清除 Cookie<" not in knowledge
 
     assert "showConfirm(" in clear
@@ -1687,7 +1685,7 @@ def test_cookie_clear_is_confirmed_delete_and_hidden_when_unset():
     assert "focusCookieField(" in clear
     assert 'for="xq-cookie"' in render
     assert 'for="tw-cookie"' in render
-    assert 'for="zq-cookie"' in knowledge
+    assert 'for="zq-cookie"' in render
     assert 'for="ima-cookie"' not in knowledge
     assert 'for="ima-cid"' not in knowledge
     assert 'for="ima-key"' not in knowledge
@@ -1878,15 +1876,17 @@ def test_ima_document_collector_lives_in_knowledge_settings():
     assert "saveImaCollector()" not in stats
 
 
-def test_ima_settings_have_one_parent_and_keep_zsxq_under_ima():
-    """知识库设置页采集在前，飞书文档标签固定在最后。"""
+def test_zsxq_controls_are_in_cookie_management():
+    stats = _fn_body("loadAdminStats")
+    cookies = stats[stats.index('id="st-cookies"'):stats.index('id="st-mx"')]
+    assert 'id="zq-cookie"' in cookies
     knowledge = _fn_body("loadAdminKnowledge")
     collect = knowledge.index('data-tab="collect"')
-    zsxq = knowledge.index('data-tab="zsxq"')
+    assert "zq-cookie" not in knowledge
     storage = knowledge.index('data-tab="storage"')
     local = knowledge.index('data-tab="local"')
     feishu = knowledge.index('data-tab="feishu"')
-    assert collect < zsxq < storage < local < feishu
+    assert collect < storage < local < feishu
     assert 'id="feishu-documents-body"' in knowledge
     assert "feishuDocsConfigHtml" in _fn_body("loadFeishuDocumentSources")
     config_html = _fn_body("feishuDocsConfigHtml")
@@ -1897,9 +1897,9 @@ def test_ima_settings_have_one_parent_and_keep_zsxq_under_ima():
     assert "interval_seconds" in save
     assert "15–86400" in save
     assert '<h2 class="section-title">存储</h2>' in _fn_body("imaStoragePanelHtml")
-    assert 'class="cfg-group cfg-group--zsxq"' in knowledge
-    assert 'id="pc-zq-pages"' in knowledge
-    assert 'id="pc-zq-save"' in knowledge
+    assert 'class="cfg-group cfg-group--zsxq"' in cookies
+    assert 'id="pc-zq-pages"' in cookies
+    assert 'id="pc-zq-save"' in cookies
 
 
 def test_feishu_document_timeline_uses_knowledge_reader_and_admin_tab():
@@ -2912,21 +2912,18 @@ def test_ima_collector_acl_granted_via_separate_put():
     read = _fn_body("readImaMountGroups")
     catalog = _fn_body("renderKnowledge")
     open_user = _fn_body("adminOpenUser")
-    persist = _fn_body("adminSaveUserKnowledge")
     load_users = _fn_body("loadAdminUsers")
-    assert "<h4>研报库</h4>" in open_user
-    assert 'id="um-kb"' in open_user
-    assert "data-kb-group" in open_user
-    assert "勾选后即可阅读" in open_user
+    assert "<h4>研报库</h4>" not in open_user
+    assert 'id="um-kb"' not in open_user
+    assert "data-kb-group" not in open_user
+    assert "勾选后即可阅读" not in open_user
     assert "可自行订阅" not in open_user
     assert "谁能订" not in src
     assert "谁能定" not in src
     assert "knowledgeAclPanelHtml" not in catalog
     assert "knowledgeAclPanelHtml" not in src
-    assert "/api/admin/users/" in persist
-    assert "ima-kb" in persist
-    assert "group_ids" in persist
-    assert "/api/admin/ima-collector" in load_users
+    assert "adminSaveUserKnowledge" not in src
+    assert "/api/admin/ima-collector" not in load_users
     assert "acl_usernames" not in save
     assert "acl_usernames" not in read
     knowledge = _fn_body("loadAdminKnowledge")
@@ -2975,16 +2972,15 @@ def test_ima_discovery_status_is_safe_and_does_not_render_secrets():
 
 
 def test_admin_stats_has_zsxq_cache_settings():
-    """知识库设置页有知识星球组；星球保存带翻页/间隔；数据源保存不再带 zsxq_*。"""
+    """星球参数在数据源中独立保存。"""
     stats = _fn_body("loadAdminStats")
-    knowledge = _fn_body("loadAdminKnowledge")
-    assert "pc-zq-pages" not in stats
-    assert "pc-zq-pages" in knowledge
-    assert "pc-zq-delay" in knowledge
-    assert "pc-zq-file-delay" in knowledge
-    assert "pc-zq-prefetch" in knowledge
-    assert "zq-cache-stat" in knowledge
-    assert "purgeZsxqCache()" in knowledge
+    assert "pc-zq-pages" in stats
+    assert "pc-zq-pages" in stats
+    assert "pc-zq-delay" in stats
+    assert "pc-zq-file-delay" in stats
+    assert "pc-zq-prefetch" in stats
+    assert "zq-cache-stat" in stats
+    assert "purgeZsxqCache()" in stats
     polling = _fn_body("savePollingConfig")
     assert "zsxq_max_pages" not in polling
     zsxq = _fn_body("saveZsxqPollingConfig")
@@ -2998,7 +2994,7 @@ def test_admin_stats_has_zsxq_cache_settings():
     fmt = _fn_body("fmtCacheBytes")
     assert 'return "0 MB"' in fmt
     assert "KB" in fmt
-    assert "fmtCacheBytes(" in knowledge
+    assert "fmtCacheBytes(" in stats
     assert "fmtCacheBytes(" in purge
 
 
@@ -3241,7 +3237,7 @@ def test_local_scan_button_driven_by_inflight_flag():
 
 def test_knowledge_settings_p1_p2_control_density():
     """星球日常/高级分层；存储去重不进主工具栏；本地库授权勾选；中金采集默认收起。"""
-    knowledge = _fn_body("loadAdminKnowledge")
+    knowledge = _fn_body("loadAdminStats")
     assert "高级（翻页、间隔、App 通道）" in knowledge
     assert 'id="pc-zq-comments"' in knowledge
     assert knowledge.index('id="pc-zq-comments"') < knowledge.index('id="pc-zq-pages"')
@@ -3361,16 +3357,16 @@ def test_ima_search_ignores_single_ascii_character():
 def test_report_keyword_watch_uses_settings_switch_not_library_subscribe():
     src = _all_view_source()
     settings = _fn_body("renderSettings")
-    assert "匹配研报中心" in settings
-    assert "set-kw-reports" in settings
-    assert "saveKeywordsMatchReports" in settings
-    assert "每日研报入库结束" in settings
+    assert "匹配研报中心" not in settings
+    assert "set-kw-reports" not in settings
+    assert "saveKeywordsMatchReports" not in settings
+    assert "每日研报入库结束" not in settings
     assert "管理订阅" not in settings
     assert "toggleReportKeyword" in src
     assert "REPORT_WATCH_BLOCKED_TAGS" in src
     assert "imaReaderWatchHtml" in src
     modal = _fn_body("adminOpenUser")
-    assert "勾选后即可阅读" in modal
+    assert "勾选后即可阅读" not in modal
     assert "可自行订阅" not in modal
     css = STYLE_CSS.read_text()
     assert ".ima-reader-watch .ima-doc-tag.is-action" in css
@@ -4758,7 +4754,7 @@ def test_financial_news_navigation_keeps_quick_news_in_timeline():
     src = APP_JS.read_text()
     nav = src[src.index("const NAV ="):src.index("const SIDEBAR_SLIM_KEY")]
     mobile = src[src.index("const MOBILE_NAV ="):src.index("function renderBottomNav")]
-    assert nav.index('route: "timeline"') < nav.index('route: "news"') < nav.index('route: "knowledge"')
+    assert nav.index('route: "timeline"') < nav.index('route: "news"')
     # 页面更名财经资讯（main v1.12.261 统一口径）：桌面导航与手机底栏同名
     assert 'label: "财经资讯"' in nav
     assert 'label: "财经资讯"' in mobile
@@ -5142,23 +5138,22 @@ def test_ima_documents_follow_latest_dynamic_navigation():
     nav = src[src.index("const NAV ="):src.index("const SIDEBAR_SLIM_KEY")]
     mobile = src[src.index("const MOBILE_NAV ="):src.index("function renderBottomNav")]
     timeline = src[src.index("async function renderTimeline"):src.index("function startTimelinePoll")]
-    assert nav.index('route: "timeline"') < nav.index('route: "knowledge"')
+    assert 'route: "knowledge"' not in nav
     assert 'route: "ima-documents"' not in nav
     assert "IMA 文档" not in nav
-    assert 'label: "研报中心"' in nav
+    assert 'label: "研报中心"' not in nav
     assert 'group: "资料"' not in nav
     assert 'route: "ima-documents"' not in mobile
     assert 'route: "knowledge"' not in mobile
     assert "renderKnowledgePhoneBlocked" not in src
     assert "知识库请在电脑上打开" not in src
     assert 'class="tl-ima-entry"' in timeline
-    assert "go('knowledge')" in timeline
-    assert "研报中心" in timeline
-    assert "打开研报中心" in timeline
+    assert "go('knowledge')" not in timeline
+    assert "研报中心" not in timeline
+    assert "打开研报中心" not in timeline
     css = STYLE_CSS.read_text()
     assert ".tl-ima-entry { display: none; }" in css
-    # 手机（≤768px）也显示入口：知识库已放开移动端；财经新闻与研报中心并排
-    assert "grid-template-columns: 1fr 1fr" in css
+    assert ".tl-ima-entry { display: grid; grid-template-columns: 1fr;" in css
     assert "go('news')" in timeline
     assert "财经资讯" in timeline
 
@@ -5219,17 +5214,12 @@ def test_knowledge_first_paint_defers_list_facets():
     assert "ima facets refresh failed" in facets_fn
 
 
-def test_knowledge_cold_route_prefetches_before_session_round_trip():
+def test_retired_report_routes_redirect_before_prefetch():
     router = _fn_body("router")
-    render = _fn_body("renderKnowledge")
-    prefetch = router.index("const knowledgePrefetch =")
-    me = router.index('await api("/api/me")')
-
-    assert prefetch < me
-    assert "prefetchKnowledge(rawParam)" in router[prefetch:me]
-    assert router.count("renderKnowledge(renderSeq, param, knowledgePrefetch)") == 2
-    assert "prefetched || prefetchKnowledge(mediaId)" in render
-    assert "if (!knowledgePrefetch) prefetchLiveFeed()" in router
+    assert router.index('["knowledge", "ima-documents", "ticker"].includes(page)') < router.index('await api("/api/me")')
+    assert 'return replaceRoute("timeline")' in router
+    assert "prefetchKnowledge" not in router
+    assert "renderKnowledge" not in router
 
 
 def test_knowledge_index_status_copy_is_admin_only():
@@ -5425,7 +5415,7 @@ def test_admin_users_page_uses_modal_not_prompt():
     assert "无密码，不能网页登录" in open_user
     assert "登录名不合规" in open_user
     assert "下划线或连字符" in open_user
-    for name in ("adminSaveUsername", "adminSavePassword", "adminSendTestPush", "adminDeleteUser", "adminToggleAdmin", "adminSaveUserKnowledge"):
+    for name in ("adminSaveUsername", "adminSavePassword", "adminSendTestPush", "adminDeleteUser", "adminToggleAdmin"):
         fn = _fn_body(name)
         assert "flash(" in fn, f"{name} 应使用 flash toast"
         assert "prompt(" not in fn
@@ -6322,15 +6312,11 @@ def test_ima_collector_storage_status_text_contract():
 
 def test_knowledge_settings_nav_and_empty_state():
     src = APP_JS.read_text()
-    assert '{ route: "admin/knowledge"' in src
-    assert 'label: "研报设置"' in src
-    assert "knowledge: loadAdminKnowledge" in _fn_body("renderAdmin")
-    assert "go('admin/knowledge')" in _fn_body("renderKnowledge")
-    assert "admin/stats?tab=config" not in _fn_body("renderKnowledge")
-    stats = _fn_body("loadAdminStats")
-    assert "研报设置" in stats
-    assert "go('admin/knowledge')" in stats
-    assert "IMA 与知识星球设置已移至" in stats
+    assert 'route: "admin/knowledge"' not in src
+    assert "knowledge: loadAdminKnowledge" not in _fn_body("renderAdmin")
+    assert 'rawParam === "knowledge") return replaceRoute("admin/stats?tab=cookies")' in _fn_body("router")
+    assert "研报设置" not in _fn_body("loadAdminStats")
+    assert "views/admin/knowledge.js" not in APP_JS.read_text()
 
 
 def test_knowledge_settings_storage_and_phone_sync_blocks():
@@ -6348,7 +6334,7 @@ def test_knowledge_settings_storage_and_phone_sync_blocks():
 def test_knowledge_settings_uses_collect_tabs_and_interval_chips():
     knowledge = _fn_body("loadAdminKnowledge")
     assert 'data-tab="collect"' in knowledge
-    assert 'data-tab="zsxq"' in knowledge
+    assert 'data-tab="zsxq"' not in knowledge
     assert 'data-tab="storage"' in knowledge
     assert "imaIntervalSegHtml" in _fn_body("renderImaSelectedGroup")
     assert "imaCollectorProgressHtml" in knowledge or "ima-sync-progress" in knowledge
@@ -6368,7 +6354,7 @@ def test_save_polling_splits_zsxq_fields():
                 "zsxq_prefetch_files", "zsxq_fetch_comments", "zsxq_app_channel"):
         assert key not in polling
         assert key in zsxq
-    assert 'id="pc-zq-save"' in _fn_body("loadAdminKnowledge")
+    assert 'id="pc-zq-save"' in _fn_body("loadAdminStats")
 
 
 def test_knowledge_keyboard_walks_rows_without_opening_documents():
@@ -6409,20 +6395,16 @@ def test_knowledge_desk_serves_phone_without_refusal():
     assert "flex: 1; justify-content: center" not in css
 
 
-def test_user_modal_kb_grants_include_local_libraries():
+def test_user_modal_no_longer_loads_report_libraries():
     body = _fn_body("loadAdminUsers")
-    assert "/api/admin/ima-local-libraries" in body
-    assert "state.imaKbGroups = imaGroups.concat(localGroups)" in body
+    assert "/api/admin/ima-local-libraries" not in body
+    assert "state.imaKbGroups = imaGroups.concat(localGroups)" not in body
     modal = _fn_body("adminOpenUser")
-    assert "本地库" in modal
-    assert "group.local" in modal
+    assert "本地库" not in modal
+    assert "group.local" not in modal
 
 
-def test_user_modal_kb_hides_feishu_groups():
-    load = _fn_body("loadAdminUsers")
-    modal = _fn_body("adminOpenUser")
-    assert 'startsWith("feishu-")' in load
-    assert 'startsWith("feishu-")' in modal
+
 
 
 def test_stale_frontend_refreshes_after_release():
@@ -6711,8 +6693,7 @@ def test_ticker_page_route_and_entry_points():
     prefixes = app[app.index("const SPA_PREFIXES"):app.index("function routeStillActive")]
     assert '"ticker"' in prefixes
     router = _fn_body("router")
-    assert 'page === "ticker"' in router
-    assert "renderTickerPage(renderSeq, param)" in router
+    assert "renderTickerPage" not in router
 
     # 徽章即入口：根相对链接交给全局 <a href> 拦截器走 SPA 路由（相对链接在 /knowledge 下会拼错路径）
     badges = _fn_body("imaExtractionBadgesHtml", IMA_JS)

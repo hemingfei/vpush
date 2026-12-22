@@ -271,12 +271,9 @@ def create_app(config=None, db_path: str | Path | None = None) -> FastAPI:
         # 在 lifespan 内注入而非模块级，避免导入即钉死全局 flag、影响测试对环境变量的操控
         set_alerts_enabled(config.alerts_enabled)
         if background_workers_enabled():
-            ima_documents.start()
             feishu_documents.start()
             # ponytail: 后台线程预热 timeline 缓存，不挡启动；首击不再冷读
             threading.Thread(target=feishu_documents.warm_timeline_cache, daemon=True, name="feishu-timeline-warmup").start()
-            # ponytail: 同上，预热研报列表页（冷页缓存下首屏列表查询实测 6.5-12s）
-            start_ima_page_warmup(db)
             task = asyncio.create_task(scheduler.run())
             if config.alerts_enabled and config.notifiers.telegram.bot_token:
                 from .telegram_bot import TelegramBot
@@ -324,7 +321,6 @@ def create_app(config=None, db_path: str | Path | None = None) -> FastAPI:
                 bot.client.close()
         news_service.close()
         feishu_documents.stop()
-        ima_documents.stop()
         db.close()
 
     docs = docs_enabled()

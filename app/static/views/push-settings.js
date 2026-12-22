@@ -314,7 +314,7 @@ export function createPushSettingsView(dependencies) {
           <header class="section-head">
             <div>
               <h2 class="section-title">关键词提醒</h2>
-              <p class="section-meta">每行一个，最多 20 个，每个不超过 50 字。动态命中会加标记并实时推送（穿透免打扰）；研报命中在每日更新后合并成一条，不穿透免打扰。</p>
+              <p class="section-meta">每行一个，最多 20 个，每个不超过 50 字。动态命中会加标记并实时推送（穿透免打扰）。</p>
             </div>
           </header>
           <div class="form-row">
@@ -323,11 +323,6 @@ export function createPushSettingsView(dependencies) {
               placeholder="ETF&#10;降息&#10;中概股">${escapeHtml((state.user.keywords || []).join("\n"))}</textarea>
           </div>
           <label class="switch kw-report-switch">
-            <input id="set-kw-reports" type="checkbox" ${state.user.keywords_match_reports ? "checked" : ""} onchange="saveKeywordsMatchReports()">
-            <span class="track"></span>
-            <span>匹配研报中心</span>
-          </label>
-          <label class="switch kw-report-switch">
             <input id="set-kw-news" type="checkbox" ${state.user.keywords_match_news ? "checked" : ""} onchange="saveKeywordsMatchNews()">
             <span class="track"></span>
             <span>匹配财经资讯</span>
@@ -335,7 +330,7 @@ export function createPushSettingsView(dependencies) {
           <div class="toolbar" style="margin-top:10px">
             <button class="btn-normal" onclick="saveKeywords()">保存关键词</button>
           </div>
-          <p class="muted">动态命中即实时送达。开启「匹配研报中心」后，每日研报入库结束会把命中篇目合成一条推送；需要管理员已授权对应研报库。开启「匹配财经资讯」后，新入库的财经资讯命中关键词会合并推送（约每分钟一批）。</p>
+          <p class="muted">动态命中即实时送达。开启「匹配财经资讯」后，新入库的财经资讯命中关键词会合并推送（约每分钟一批）。</p>
         </section>
         <section class="section-panel">
           <header class="section-head">

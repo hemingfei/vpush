@@ -713,7 +713,6 @@ const NAV = [
     { route: "news", icon: NEWS_ICON, label: "财经资讯", badge: "news" },
     { route: "mx-views", icon: MX_VIEWS_ICON, label: "观点研判" },
     { route: "holdings", icon: HOLDINGS_ICON, label: "持股研判" },
-    { route: "knowledge", icon: BOOK_ICON, label: "研报中心" },
     { route: "home", icon: GRID_ICON, label: "订阅广场" },
     { route: "settings", icon: GEAR_ICON, label: "个人设置" },
   ]},
@@ -722,7 +721,6 @@ const NAV = [
     { route: "admin/ai-analysis", icon: BRAIN_ICON, label: "AI分析" },
     { route: "admin/mx-views", icon: MX_VIEWS_ICON, label: "观点研判" },
     { route: "admin/stats", icon: BOOK_ICON, label: "数据源" },
-    { route: "admin/knowledge", icon: BOOK_ICON, label: "研报设置" },
     { route: "admin/ops", icon: FILE_TEXT_ICON, label: "帖子与日志" },
     { route: "admin/account", icon: USERS_ICON, label: "用户与注册" },
   ]},
@@ -2497,10 +2495,6 @@ async function renderTimeline(seq) {
         <span class="tl-ima-entry-icon">${NEWS_ICON}</span>
         <span><strong>财经资讯</strong><small>打开财经资讯</small></span>
         <span class="nav-badge" data-news-badge hidden></span>
-      </button>
-      <button type="button" class="tl-ima-entry-btn" onclick="go('knowledge')">
-        <span class="tl-ima-entry-icon">${BOOK_ICON}</span>
-        <span><strong>研报中心</strong><small>打开研报中心</small></span>
       </button>
     </div>
     <section class="section-panel tl-feed-panel" id="tl-feed-panel">
@@ -5516,7 +5510,7 @@ async function renderAdmin(tab, seq) {
         <div class="admin-sk-table-row"><div class="admin-sk-line"></div><div class="admin-sk-line"></div><div class="admin-sk-line"></div></div>
       </div>`).join("")}
     </div>`;
-  const loaders = { content: loadAdminContent, ops: loadAdminOps, account: loadAdminAccount, stats: loadAdminStats, knowledge: loadAdminKnowledge, "ai-analysis": loadAdminAiAnalysis, "mx-views": loadAdminMxViews };
+  const loaders = { content: loadAdminContent, ops: loadAdminOps, account: loadAdminAccount, stats: loadAdminStats, "ai-analysis": loadAdminAiAnalysis, "mx-views": loadAdminMxViews };
   try {
     await loaders[tab]();
   } catch (err) {
@@ -5610,13 +5604,10 @@ function rateBar(rate) {
 
 function isAdminSettingsPath() {
   const path = location.pathname;
-  return path === "/admin/stats" || path === "/admin/knowledge";
+  return path === "/admin/stats";
 }
 
 async function reloadAdminSettingsPage(seq, authoritativeImaStatus = null) {
-  if (location.pathname === "/admin/knowledge") {
-    return loadAdminKnowledge(seq, authoritativeImaStatus);
-  }
   return loadAdminStats(seq, authoritativeImaStatus);
 }
 
@@ -6281,7 +6272,7 @@ async function clearSavedCookie(kind, label) {
     await api(`/api/admin/cookies/${kind}`, { method: "DELETE" });
     if (!sessionOwnerStillActive(routeSeq, token, sessionGeneration)) return;
     flash(`已清除「${label}」Cookie`);
-    if (kind === "ima" || kind === "zsxq") {
+    if (kind === "ima") {
       if (!sessionOwnerStillActive(routeSeq, token, sessionGeneration)) return;
       await reloadAdminSettingsPage(routeSeq);
     } else {
@@ -6703,9 +6694,6 @@ const {
 const {
   clearImaPdfUrl,
   openImaDocument,
-  prefetchKnowledge,
-  renderTickerPage,
-  renderKnowledge,
   renderImaDocuments,
   refreshKnowledge,
   subscribeKnowledge,
@@ -7001,7 +6989,7 @@ let newsView, loadAdminNews, loadAdminPosts, selectAdminNewsSource, saveAdminNew
 
 // admin 视图懒加载：users 由 ensureAdminViews() 赋值，求值期读到的是 undefined
 let usersView, loadAdminUsers, loadAdminRequests, adminApproveRequest, adminRejectRequest, adminUsersApplyFilter, adminUsersBatch, adminUserToggleSelect,
-  adminUserTogglePage, adminUserClearSelect, adminOpenUser, adminSaveUserKnowledge, adminSaveUsername, adminSavePassword, adminSendTestPush, adminDeleteUser,
+  adminUserTogglePage, adminUserClearSelect, adminOpenUser, adminSaveUsername, adminSavePassword, adminSendTestPush, adminDeleteUser,
   adminToggleAdmin, adminSaveInactivePolicy, adminInactivePolicySyncSave, adminInactivePolicyKeydown, closeAdminModal;
 
 // admin 视图懒加载：kol 由 ensureAdminViews() 赋值，求值期读到的是 undefined
@@ -7036,12 +7024,11 @@ let imaCollectorView, initImaMountState, imaCollectorHasUnsaved, renderImaMountG
 let dashboardView, loadAdminStats, loadAdminDashboard, loadAdminAudit, loadAdminLogs, loadAdminErrorLogs, loadAdminSysLogsPanel, adminFilterLogs,
   stopSysLogsTimer, renderStatsData, openAdminKolFromHealth, setPlazaSourceMode;
 
-// admin 视图懒加载：knowledge 由 ensureAdminViews() 赋值，求值期读到的是 undefined
-let knowledgeView, loadAdminKnowledge, switchKnowledgeSettingsTab, onKnowledgeTabsKey;
+
 
 // ---------- admin 视图懒加载 ----------
 // 9 个 admin 视图工厂不再静态 import，只在真正进入 admin 路由时 import()，
-// 首屏因此少下载约 73KB gz（研报中心等页面不再付这份钱）。
+// 首屏因此少下载约 73KB gz。
 // 上面各视图名与 options / 解构块整块搬进本函数，保持原缩进不改动，
 // 以便 diff 只剩真正新增的行；同步调用点需自己守卫（clearSessionCaches /
 // router 序章 / feishuSourceRowsHtml）。
@@ -7054,7 +7041,7 @@ async function ensureAdminViews() {
   if (adminViewsPromise) return adminViewsPromise;
   const retry = adminViewsRetry ? `?retry=${adminViewsRetry}` : "";
   adminViewsPromise = (async () => {
-    const [modCicc, modCodes, modNews, modUsers, modKol, modInfra, modIma, modDashboard, modKnowledge] = await Promise.all([
+    const [modCicc, modCodes, modNews, modUsers, modKol, modInfra, modIma, modDashboard] = await Promise.all([
       import(`./views/admin/cicc.js${retry}`),
       import(`./views/admin/codes.js${retry}`),
       import(`./views/admin/news.js${retry}`),
@@ -7063,7 +7050,6 @@ async function ensureAdminViews() {
       import(`./views/admin/infra.js${retry}`),
       import(`./views/admin/ima-collector.js${retry}`),
       import(`./views/admin/dashboard.js${retry}`),
-      import(`./views/admin/knowledge.js${retry}`),
     ]);
 
     ciccView = modCicc.createCiccView({
@@ -7167,7 +7153,6 @@ async function ensureAdminViews() {
   adminUserTogglePage,
   adminUserClearSelect,
   adminOpenUser,
-  adminSaveUserKnowledge,
   adminSaveUsername,
   adminSavePassword,
   adminSendTestPush,
@@ -7466,64 +7451,9 @@ async function ensureAdminViews() {
   currentRouteSeq: () => routeRenderSeq,
     })));
 
-    ({
-  loadAdminKnowledge,
-  switchKnowledgeSettingsTab,
-  onKnowledgeTabsKey,
-    } = (knowledgeView = modKnowledge.createAdminKnowledgeView({
-  $,
-  state,
-  api,
-  flash,
-  escapeHtml,
-  emptyState,
-  routeStillActive,
-  currentRouteSeq: () => routeRenderSeq,
-  currentAdminSeq: () => _adminRenderSeq,
-  routeQuery,
-  REFRESH_ICON,
-  CHEVRON_RIGHT_ICON,
-  setPageTitle,
-  imaMountState,
-  imaCollectorPureCache,
-  imaStoragePanelHtml,
-  fmtCacheBytes,
-  imaCollectorHasUnsaved,
-  imaCollectorFormSnapshot,
-  rememberImaCollectorDraft,
-  initImaMountState,
-  renderImaMountGroups,
-  renderImaGroupAcl,
-  imaGroupIntervalSeconds,
-  imaMountGroup,
-  restoreImaCollectorOwnerToken,
-  clearImaCollectorDraft,
-  startImaProgressPoll,
-  stopImaProgressPoll,
-  applyImaCollectorProgress,
-  imaCollectorFormRevision,
-  imaCollectorStatusText,
-  imaGroupDiscoveryStatusText,
-  imaCollectorProgressHtml,
-  cookieUpdatedLabel,
-  stopStatsTimer,
-  renderStatsData,
-  startDashboardLiveTimer,
-  loadLocalLibraries,
-  loadCiccStatus,
-  startCiccPoll,
-  stopCiccPoll,
-  loadStorageHealth,
-  loadFeishuDocumentSources,
-  nextStatsLoadSeq: () => ++_adminStatsLoadSeq,
-  currentStatsLoadSeq: () => _adminStatsLoadSeq,
-  getStatsSnapshot: () => _lastAdminStatsSnapshot,
-  setStatsSnapshot: (s) => { _lastAdminStatsSnapshot = s; },
-    })));
-
     // 工厂返回值含未解构的内部方法（如 ciccView.reset），不能整体 spread 进
     // INLINE_HANDLERS，否则会给 window 多挂一批名字；按 INLINE_HANDLERS 已有的键回填。
-    const lazyViews = { ...ciccView, ...codesView, ...newsView, ...usersView, ...kolView, ...infraView, ...imaCollectorView, ...dashboardView, ...knowledgeView };
+    const lazyViews = { ...ciccView, ...codesView, ...newsView, ...usersView, ...kolView, ...infraView, ...imaCollectorView, ...dashboardView };
     for (const name of Object.keys(INLINE_HANDLERS)) {
       if (typeof lazyViews[name] === "function") INLINE_HANDLERS[name] = lazyViews[name];
     }
@@ -7582,6 +7512,8 @@ async function router() {
   }
   const path = routePath();
   const [page, rawParam] = path.split("/");
+  if (["knowledge", "ima-documents", "ticker"].includes(page)) return replaceRoute("timeline");
+  if (page === "admin" && rawParam === "knowledge") return replaceRoute("admin/stats?tab=cookies");
   if (page !== "news") clearNewsReaderState();
   if (page !== "settings") state.settingsTab = "push";
   // 管理后台默认内容管理：/admin 与 /admin/content 等价，侧边栏高亮才能对上
@@ -7592,9 +7524,6 @@ async function router() {
     initTurnstile();
     return;
   }
-  const knowledgePrefetch = page === "knowledge" || page === "ima-documents"
-    ? prefetchKnowledge(rawParam)
-    : null;
   let user;
   try {
     user = await api("/api/me");
@@ -7614,8 +7543,8 @@ async function router() {
   renderSidebar(state.user);
   renderTopbar(state.user);
   renderBottomNav(state.user);
-  if (!knowledgePrefetch) prefetchLiveFeed();
-  const navPage = page === "ima-documents" || page === "ticker" ? "knowledge" : page;
+  prefetchLiveFeed();
+  const navPage = page;
   document.querySelectorAll(".nav-item").forEach((b) =>
     b.classList.toggle("active", b.dataset.route === navPage || b.dataset.route === `${navPage}/${param}`)
   );
@@ -7653,13 +7582,6 @@ async function router() {
     else if (page === "more") await renderMore(renderSeq);
     else if (page === "search") await renderSearch(renderSeq);
     else if (page === "kol") await renderKolPage(Number(param), renderSeq);
-    else if (page === "ima-documents") {
-      const next = `${location.pathname.replace(/^\/ima-documents\b/, "/knowledge")}${location.search}`;
-      if (location.pathname + location.search !== next) history.replaceState(null, "", next);
-      await renderKnowledge(renderSeq, param, knowledgePrefetch);
-    }
-    else if (page === "knowledge") await renderKnowledge(renderSeq, param, knowledgePrefetch);
-    else if (page === "ticker") await renderTickerPage(renderSeq, param);
     else if (page === "admin") {
       if (!state.user.is_admin) { replaceRoute("timeline"); return; }
       // 后台条目页签化：旧路由（含更早的 categories/tags）统一重定向到容器页签
@@ -9202,7 +9124,6 @@ const INLINE_HANDLERS = {
   adminSaveStockNames,
   adminSaveTags,
   adminSaveTagReviewConfig,
-  adminSaveUserKnowledge,
   adminSaveUsername,
   adminSendTestPush,
   adminRefreshMxMarks,
@@ -9285,7 +9206,6 @@ const INLINE_HANDLERS = {
   loadAdminDashboard,
   loadAdminErrorLogs,
   loadAdminImages,
-  loadAdminKnowledge,
   loadAdminNews,
   loadAdminStats,
   loadAdminSysLogsPanel,
@@ -9323,7 +9243,6 @@ const INLINE_HANDLERS = {
   newsRtExpand,
   onAclSearchKey,
   onAskLinkInput,
-  onKnowledgeTabsKey,
   openAdminKolFromHealth,
   openBindGuide,
   openImaDocument,
@@ -9426,7 +9345,6 @@ const INLINE_HANDLERS = {
   submitAsk,
   submitImaDocumentsSearch,
   subscribeKnowledge,
-  switchKnowledgeSettingsTab,
   switchSettingsTab,
   switchStatsTab,
   syncFeishuDocumentSource,

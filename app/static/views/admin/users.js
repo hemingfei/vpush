@@ -277,14 +277,10 @@ export function createAdminUsersView(dependencies) {
   async function loadAdminUsers() {
     let users;
     let policy;
-    let collector;
-    let localLibs;
     try {
-      [users, policy, collector, localLibs] = await Promise.all([
+      [users, policy] = await Promise.all([
         api("/api/users"),
         api("/api/admin/inactive-users-policy"),
-        api("/api/admin/ima-collector").catch(() => null),
-        api("/api/admin/ima-local-libraries").catch(() => null),
       ]);
     } catch (err) {
       if (!routeStillActive(currentAdminSeq())) return;
@@ -292,17 +288,6 @@ export function createAdminUsersView(dependencies) {
       return;
     }
     state.adminUsers = users;
-    const imaGroups = ((collector && collector.config && collector.config.groups) || [])
-      .filter((group) => group && group.id && group.enabled !== false && !String(group.id).startsWith("feishu-"));
-    const localGroups = (((localLibs && localLibs.libraries) || []) || [])
-      .map((lib) => ({
-        id: String(lib.group_id || ""),
-        name: String(lib.name || lib.slug || lib.group_id || ""),
-        enabled: Boolean(lib.enabled) && !lib.error,
-        local: true,
-      }))
-      .filter((group) => group.id && group.name && !group.id.startsWith("feishu-"));
-    state.imaKbGroups = imaGroups.concat(localGroups);
     if (policy) {
       state.inactivePolicy = policy;
       _inactivePreview = {
@@ -512,25 +497,6 @@ export function createAdminUsersView(dependencies) {
     const origin = escapeHtml(u.origin_label || "网页");
     const loginHint = u.has_password ? "可网页登录" : "无密码，不能网页登录";
     const lastSeen = u.last_login_at ? escapeHtml(fmtDbTime(u.last_login_at)) : "从未登录";
-    const kbGroups = (state.imaKbGroups || []).filter((group) => !String(group.id || "").startsWith("feishu-"));
-    const kbGranted = new Set(u.ima_kb_groups || []);
-    const kbSubscribed = new Set(u.ima_kb_subscribed || []);
-    const kbList = kbGroups.length
-      ? `<div id="um-kb" class="um-kb-list">${kbGroups.map((group) => {
-          const id = String(group.id || "");
-          const name = group.name || id;
-          const isSub = kbSubscribed.has(id);
-          return `<label class="um-kb-item" data-kb-name="${escapeHtml(name)}"${isSub ? ` data-kb-subscribed="1"` : ""}>
-            <input type="checkbox" data-kb-group="${escapeHtml(id)}"${kbGranted.has(id) ? " checked" : ""}>
-            <span>${escapeHtml(name)}</span>
-            ${group.local ? `<span class="muted">本地库${group.enabled === false ? " · 未启用" : ""}</span>` : ""}
-            ${isSub ? `<span class="muted">已订阅</span>` : ""}
-          </label>`;
-        }).join("")}</div>
-        <div class="toolbar">
-          <button class="btn-sm" onclick="adminSaveUserKnowledge(${u.id})">保存</button>
-        </div>`
-      : `<p class="muted">还没有配置研报库。</p>`;
     closeAdminModal();
     const mask = document.createElement("div");
     mask.className = "modal-mask";
@@ -564,11 +530,6 @@ export function createAdminUsersView(dependencies) {
             <button class="btn-sm" onclick="adminToggleAdmin(${u.id}, ${!u.is_admin})">${u.is_admin ? "取消管理员" : "设为管理员"}</button>
           </div>
         </section>`}
-        ${u.is_admin ? "" : `<section class="um-block">
-          <h4>研报库</h4>
-          <p class="muted">勾选后即可阅读；若对方开了「匹配研报库」，每日更新后会按他的关键词推一条摘要。取消勾选立即看不到，也不会再推该库。</p>
-          ${kbList}
-        </section>`}
         <section class="um-block">
           <h4>测试推送</h4>
           <label class="form-label">内容
@@ -595,33 +556,6 @@ export function createAdminUsersView(dependencies) {
     trapFocus(mask, () => mask.remove());
     const first = focus === "push" ? $("#um-push-msg") : $("#um-name");
     if (first) first.focus();
-  }
-
-  async function adminSaveUserKnowledge(userId) {
-    const items = Array.from(document.querySelectorAll("#um-kb .um-kb-item"));
-    const groupIds = [];
-    const revoked = [];
-    for (const item of items) {
-      const input = item.querySelector("[data-kb-group]");
-      const groupId = String(input?.dataset.kbGroup || "").trim();
-      if (!groupId) continue;
-      if (input.checked) groupIds.push(groupId);
-      else if (item.dataset.kbSubscribed === "1") {
-        revoked.push(String(item.dataset.kbName || groupId).trim());
-      }
-    }
-    if (revoked.length && !(await showConfirm(`取消勾选后，对方会立刻看不到这些研报库：${revoked.join("、")}。确定保存？`))) return;
-    try {
-      await api(`/api/admin/users/${userId}/ima-kb`, {
-        method: "PUT",
-        body: JSON.stringify({ group_ids: groupIds }),
-      });
-      closeAdminModal();
-      flash("已保存");
-      loadAdminUsers();
-    } catch (err) {
-      flash(err.message, "error");
-    }
   }
 
   async function adminSaveUsername(userId) {
@@ -834,7 +768,6 @@ export function createAdminUsersView(dependencies) {
     adminUserTogglePage,
     adminUserClearSelect,
     adminOpenUser,
-    adminSaveUserKnowledge,
     adminSaveUsername,
     adminSavePassword,
     adminSendTestPush,

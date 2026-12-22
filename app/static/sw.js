@@ -1,8 +1,8 @@
 /* V Push Service Worker —— network-first：静态外壳离线可用，API 永不缓存 */
-const CACHE = "dav-shell-fa7e631d6276";
+const CACHE = "dav-shell-52318d083c94";
 const SHELL = [
   "/",
-  "/app.d738ae1658d4.js",
+  "/app.7d8533fca766.js",
   // asset-modules:start
   "/core/dialog.7687bbb78d96.js",
   "/core/html.817ab2339b89.js",
@@ -11,13 +11,13 @@ const SHELL = [
   "/core/platforms.4ca4d56112a2.js",
   "/views/admin/cicc.0cd7529b8514.js",
   "/views/admin/codes.0448f2182b10.js",
-  "/views/admin/dashboard.2206927dc168.js",
+  "/views/admin/dashboard.6b0bd4140ad5.js",
   "/views/admin/ima-collector.f5df4416f5ed.js",
   "/views/admin/infra.ce3f202d382a.js",
-  "/views/admin/knowledge.42883ccab396.js",
+  "/views/admin/knowledge.04e8c4660166.js",
   "/views/admin/kol.ec08925bc2fb.js",
   "/views/admin/news.84e45f034b03.js",
-  "/views/admin/users.4c25d9b3d37e.js",
+  "/views/admin/users.133003fe2c0f.js",
   "/views/feishu-personal.d74ec140be8a.js",
   "/views/holdings.7dac06e8828d.js",
   "/views/ima.4ee73e107acf.js",
@@ -26,9 +26,9 @@ const SHELL = [
   "/views/mx-views.a59432167a9b.js",
   "/views/news.e0a43a6d3173.js",
   "/views/post-card-export.27dbd2f5c5fa.js",
-  "/views/push-settings.43f099553f09.js",
+  "/views/push-settings.44b214df22ef.js",
   // asset-modules:end
-  "/style.98f2e2dbbd43.css",
+  "/style.5e03f958b540.css",
   "/mx-views.c676e4943480.css",
   "/holdings.7270168e6a4f.css",
   "/mx-kol-holdings.a2574defb0f4.css",

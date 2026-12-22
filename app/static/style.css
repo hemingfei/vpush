@@ -1917,7 +1917,7 @@ a.kol-card-head:hover .kol-card-info .name { color: var(--color-accent-text); }
 .tl-feed-panel { margin-top: 0; }
 .tl-ima-entry { display: none; }
 @media (max-width: 900px) {
-  .tl-ima-entry { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
+  .tl-ima-entry { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 0 0 12px; }
 }
 .tl-ima-entry-btn {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px;
