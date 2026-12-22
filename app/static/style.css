@@ -6452,7 +6452,7 @@ html:not(.theme-dark) .ai-form-select option {
 #room-posts .room-holdings:hover { box-shadow: 0 0 0 2px var(--color-accent); }
 #room-posts .p-header .kol-avatar { width: 40px; height: 40px; border-radius: 8px; }
 #room-posts .p-name-line { gap: 10px; line-height: 18px; }
-#room-posts .p-name { font-size: 14px; }
+#room-posts .p-name { font-size: var(--text-sm); }
 #room-posts .p-platform { display: none; }
 #room-posts .p-time::before { content: none; }
 #room-posts .room-bubble {
