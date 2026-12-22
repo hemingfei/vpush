@@ -1955,6 +1955,35 @@ def test_news_read_all_undo_restores_list(page: Page, static_origin: str):
     assert any(call.get("method", "").upper() == "POST" and "/read-all/undo" in call["url"] for call in calls)
 
 
+@pytest.mark.parametrize("width", [390, 1280])
+def test_room_message_bubble_and_holdings(page: Page, static_origin: str, width):
+    install_badge_reader_bootstrap(page)
+    page.set_viewport_size({"width": width, "height": 800})
+    page.route("**/api/me", lambda route: route.fulfill(json={
+        "id": 1, "username": "test", "is_admin": True, "can_mx_action_mark": True,
+        "mx_holdings_kol_ids": [42], "timeline_platforms": ["mx"],
+    }))
+    page.route("**/api/rooms?*", lambda route: route.fulfill(json=[
+        dict(id=42, name="Room", platform="mx", subscribed=True, post_id=7, preview="msg")
+    ]))
+    page.route("**/api/kols/42/posts?*", lambda route: route.fulfill(json=[
+        dict(id=7, kol_id=42, kol_name="Room", platform="mx", content="消息" * 80,
+             tags=["加仓", "自动标签"], mx_mark={"effective": [{"action": "加仓", "target_name": "示例"}]})
+    ]))
+    page.goto(static_origin)
+    page.evaluate("go('rooms')")
+    if width < 768:
+        page.locator("[data-room]").click()
+    feed = page.locator("#room-posts")
+    expect(feed.locator(".room-bubble")).to_contain_text("消息")
+    expect(feed.locator(".p-meta .cat")).to_have_text(["加仓", "示例"])
+    expect(feed.locator(".p-meta a")).to_have_text(["标注", "查看原始消息"])
+    assert feed.evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.evaluate("window.mxcOpenDrawer = id => window.openedKol = id")
+    feed.locator(".room-holdings").click()
+    assert page.evaluate("window.openedKol") == "42"
+
+
 def test_rooms_toggle_and_mobile_navigation(page: Page, static_origin: str):
     install_badge_reader_bootstrap(page)
     rooms = [

@@ -4143,6 +4143,9 @@ function previewText(text, limit = 200) {
 }
 
 function postCard(post) {
+  const room = isRoute("rooms");
+  const avatar = avatarHtml(post.kol_name, post.avatar_url, post.platform);
+  const holdings = post.platform === "mx" && mxHoldingsInScope(post.kol_id);
   const safeUrl = /^https?:\/\//i.test(post.url || "") ? post.url : "#";
   // 本会话已确认失效的配图直接过滤，重渲染不再为死链重建 <img>
   const images = (Array.isArray(post.images) ? post.images : []).filter((u) => u && !_deadImgUrls.has(u));
@@ -4170,7 +4173,8 @@ function postCard(post) {
   return `
     <div class="post-item" data-post-id="${post.id}">
       <div class="p-header">
-        ${avatarHtml(post.kol_name, post.avatar_url, post.platform)}
+        ${room && holdings ? `<button type="button" class="room-holdings" data-kol-id="${Number(post.kol_id) || 0}"
+          onclick="mxcOpenDrawer(this.dataset.kolId)" aria-label="查看${escapeHtml(post.kol_name)}的预估持仓" title="查看预估持仓">${avatar}</button>` : avatar}
         <div class="p-name-line">
           <a class="p-name" href="/kol/${post.kol_id}" title="${escapeHtml(post.kol_name)}">${escapeHtml(post.kol_name)}</a>
           <span class="p-platform" data-platform="${escapeHtml(post.platform)}" title="${escapeHtml(PLATFORM_LABELS[post.platform] || post.platform)}">
@@ -4179,6 +4183,7 @@ function postCard(post) {
           <span class="p-time" title="${escapeHtml(post.published_at)}">${fmtPublished(post.published_at)}</span>
         </div>
       </div>
+      ${room ? '<div class="room-bubble">' : ""}
       ${isCombination ? `<div class="combo-post">${comboHtml}</div>` : `${trBar}${!titleDup && title ? `<div class="p-title">${escapeHtml(title)}</div>` : ""}
       <div class="p-content md-body">${mdToHtml(shown)}${body.length > 200
         ? `<button class="post-expand-btn" onclick="tlTogglePost(${post.id})" aria-expanded="${expanded}" aria-label="${expanded ? "收起全文" : "展开全文"}" title="${expanded ? "收起全文" : "展开全文"}">${expanded ? `${CHEVRON_UP_ICON} 收起` : `${CHEVRON_DOWN_ICON} 展开全文`}</button>`
@@ -4210,16 +4215,17 @@ function postCard(post) {
             </button>
           </div>`
         : `<a class="p-file" href="${escapeHtml(f.url)}" target="_blank" rel="noopener">${PAPERCLIP_ICON} ${escapeHtml(f.name || "附件")}</a>`).join("")}
+      ${room ? "</div>" : ""}
       <div class="p-meta">
-        ${post.platform === "mx" && mxHoldingsInScope(post.kol_id) ? `<button type="button" class="cat tl-hold-btn" data-kol-id="${Number(post.kol_id) || 0}"
+        ${!room && holdings ? `<button type="button" class="cat tl-hold-btn" data-kol-id="${Number(post.kol_id) || 0}"
           onclick="mxcOpenDrawer(this.dataset.kolId)" title="按该大V近 30 天多空观点回放推演的预估持仓"
           aria-label="查看${escapeHtml(post.kol_name)}的预估持仓">持仓 ${HOLDINGS_ICON}</button>` : ""}
         ${mxMarkChip(post)}
-        ${post.category_name ? `<span class="cat">${escapeHtml(post.category_name)}</span>` : ""}
-        ${post.post_type === "reply" ? `<span class="cat">回复</span>` : ""}
-        ${renderPostTagChips(post.tags, post.view_directions, post.pending_tags)}
+        ${!room && post.category_name ? `<span class="cat">${escapeHtml(post.category_name)}</span>` : ""}
+        ${!room && post.post_type === "reply" ? `<span class="cat">回复</span>` : ""}
+        ${room ? "" : renderPostTagChips(post.tags, post.view_directions, post.pending_tags)}
         <div class="p-meta-actions">
-        <button type="button" class="cat cat-export post-card-export" onclick="exportPostCard(${post.id}, event)" aria-label="图卡分享" title="图卡分享">图卡分享 ${IMAGE_CARD_ICON}</button>
+        ${room ? "" : `<button type="button" class="cat cat-export post-card-export" onclick="exportPostCard(${post.id}, event)" aria-label="图卡分享" title="图卡分享">图卡分享 ${IMAGE_CARD_ICON}</button>`}
         ${(post.platform === "mx" && state.user?.can_mx_action_mark) ? `<a href="#" data-post-id="${post.id}"
              onclick="event.preventDefault();openActionMarkModal(${post.id})"
              title="人工标注该消息的个股操作（建仓/加仓/减仓/清仓/非操作），修正预估持仓">标注 ${CHEVRON_RIGHT_ICON}</a>` : ""}
@@ -4227,7 +4233,7 @@ function postCard(post) {
           ? `<a href="#" data-raw-label="${escapeHtml(RAW_MODAL_LABELS[post.platform])}"
                onclick="event.preventDefault();openRawModal(${post.id}, this.dataset.rawLabel)"
                title="查看${escapeHtml(RAW_MODAL_LABELS[post.platform])}原始消息">查看原始消息 ${CHEVRON_RIGHT_ICON}</a>`
-          : `<a class="cat" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener" aria-label="查看原文" title="查看原文">查看原文 ${EXTERNAL_LINK_ICON}</a>`}
+          : room ? "" : `<a class="cat" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener" aria-label="查看原文" title="查看原文">查看原文 ${EXTERNAL_LINK_ICON}</a>`}
         </div>
       </div>
     </div>`;
@@ -4257,7 +4263,7 @@ function mxMarkChip(post) {
   if (!m || post.platform !== "mx") return "";
   const effList = m.effective || [];
   if (effList.length) {
-    return mxMarkLabels(effList, post.tags).map((t) =>
+    return mxMarkLabels(effList, isRoute("rooms") ? [] : post.tags).map((t) =>
       `<button type="button" class="cat cat-tag am-mark-tag" data-post-id="${post.id}"
         onclick="openActionMarkModal(${post.id})" title="人工标注（已生效），点击查看/修改">${escapeHtml(t)}</button>`).join("");
   }

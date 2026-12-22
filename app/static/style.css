@@ -6441,16 +6441,39 @@ html:not(.theme-dark) .ai-form-select option {
 #room-back { display: none; }
 #room-posts { background: var(--color-bg-muted); padding: 20px; }
 #room-posts .post-item {
-  width: fit-content; max-width: min(100%, 820px); margin-bottom: 16px; padding: 14px 18px;
-  background: var(--color-surface); border: var(--border-default); border-radius: 4px 14px 14px;
+  position: relative; max-width: 872px; margin-bottom: 16px; padding: 0 0 0 52px; border: 0;
+}
+#room-posts .p-header > :first-child {
+  position: absolute; top: 0; left: 0; width: 40px; height: 40px;
+}
+#room-posts .room-holdings {
+  display: block; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+}
+#room-posts .room-holdings:hover { box-shadow: 0 0 0 2px var(--color-accent); }
+#room-posts .p-header .kol-avatar { width: 40px; height: 40px; border-radius: 8px; }
+#room-posts .p-name-line { gap: 10px; line-height: 18px; }
+#room-posts .p-name { font-size: 14px; }
+#room-posts .p-platform { display: none; }
+#room-posts .p-time::before { content: none; }
+#room-posts .room-bubble {
+  width: fit-content; max-width: 100%; margin-top: 5px; padding: 11px 14px;
+  background: var(--color-surface); border: var(--border-default); border-radius: 8px;
   box-shadow: var(--shadow-xs);
 }
+#room-posts .room-bubble > :first-child { margin-top: 0; }
+#room-posts .p-content { overflow-wrap: anywhere; }
+#room-posts .p-meta { margin-top: 5px; gap: 6px; }
+#room-posts .p-meta-actions { flex-wrap: wrap; flex-shrink: 1; }
+#room-posts .p-meta-actions:not(:has(a)), #room-posts .p-meta:not(:has(a, button)) { display: none; }
 @media (max-width: 768px) {
   .room-entry { display: inline-flex; align-items: center; min-height: 44px; }
   .rooms { grid-template-columns: 100%; height: calc(100dvh - 130px - var(--safe-top) - var(--safe-bottom)); }
   .rooms.reading aside, .rooms:not(.reading) .room-thread { display: none; }
   #room-back { display: block; }
   #room-posts { padding: 12px; }
+  #room-posts .post-item { padding-left: 44px; }
+  #room-posts .p-header > :first-child, #room-posts .p-header .kol-avatar { width: 34px; height: 34px; }
+  #room-posts .room-bubble { padding: 9px 11px; }
 
   .news-read-all { position: relative; width: 44px; min-height: 44px; padding: 0; }
   .news-read-all span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
