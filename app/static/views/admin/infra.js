@@ -675,11 +675,22 @@ export function createAdminInfraView(dependencies) {
       const kol_id = [...el("kols").selectedOptions].map(o=>Number(o.value));
       if (start && end && start>end) throw Error("开始日期不能晚于结束日期");
       if (!start && !end && !kol_id.length && !(await showConfirm("将下载所有大V的全部消息，包含私有和隐藏内容。确认继续？"))) return;
+      const filename = "posts-"+today+".jsonl.gz";
+      let handle;
+      if (window.showSaveFilePicker) {
+        try { handle = await window.showSaveFilePicker({suggestedName:filename}); }
+        catch (err) { if (err.name === "AbortError") return; throw err; }
+      }
       const resp = await fetch(base+"/export",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+state.token},body:JSON.stringify({start,end,kol_id})});
       if (!resp.ok) throw Error("导出失败，请检查登录状态和服务器空间");
+      if (handle && resp.body) {
+        await resp.body.pipeTo(await handle.createWritable());
+        flash("导出完成");
+        return;
+      }
       const a = document.createElement("a");
       a.href = URL.createObjectURL(await resp.blob());
-      a.download = "posts-"+today+".jsonl.gz";
+      a.download = filename;
       a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),30000);
     });
@@ -702,7 +713,13 @@ export function createAdminInfraView(dependencies) {
       const current = plan;
       if (!current || !(await showConfirm(`${field.selectedOptions[0].textContent}，范围为 ${current.before} 之前的 ${current.expected.count} 条记录。确认执行？`,{danger:true})) || plan!==current) return;
       reset();
-      const done = await cleanup({...current,apply:true});
+      let done;
+      try {
+        done = await cleanup({...current,apply:true});
+      } catch (err) {
+        result.textContent = err.message + "。请刷新占用并重新预览，核对剩余记录。";
+        throw err;
+      }
       result.textContent = `已备份并处理 ${done.changed} 条。可刷新查看最新占用。`;
     });
   }

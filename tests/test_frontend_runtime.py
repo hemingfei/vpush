@@ -393,8 +393,6 @@ def install_badge_reader_bootstrap(page: Page) -> None:
         if path == "/api/me":
             data = {"id": 1, "username": "test", "is_admin": True,
                     "timeline_platforms": ["xueqiu", "combination", "weibo", "twitter", "truth", "zsxq"]}
-        elif path == "/api/ima-documents/test-report":
-            data = {"media_id": "test-report", "name": "Research report", "abstract": "Summary to copy"}
         elif path in {"/api/my/feed", "/api/catalog", "/api/categories", "/api/recommendations"}:
             data = []
         else:
@@ -988,16 +986,18 @@ def test_post_card_export_shares_on_phone(page: Page, static_origin: str):
 
 
 @pytest.mark.parametrize("width", [375, 1440])
-def test_abstract_has_no_copy_button(page: Page, static_origin: str, tmp_path: Path, width: int):
+def test_retired_knowledge_routes_redirect(page: Page, static_origin: str, width: int):
     install_badge_reader_bootstrap(page)
     page.set_viewport_size({"width": width, "height": 900})
+    requests = []
+    page.on("request", lambda req: requests.append(urlsplit(req.url).path))
     page.goto(static_origin)
     page.evaluate("() => go('knowledge/test-report')")
-    expect(page.get_by_text("Summary to copy", exact=True)).to_be_visible()
-    expect(page.get_by_role("button", name="复制摘要", exact=True)).to_have_count(0)
-    expect(page.locator(".ima-reader-abstract")).to_have_attribute("open", "")
-    page.screenshot(path=str(tmp_path / f"abstract-{width}.png"))
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    expect(page).to_have_url(re.compile(r"/timeline$"))
+    expect(page.locator(".ima-reader-abstract")).to_have_count(0)
+    assert "/api/ima-documents/test-report" not in requests
+    page.evaluate("() => go('admin/knowledge')")
+    expect(page).to_have_url(re.compile(r"/admin/stats[?]tab=cookies$"))
 
 
 @pytest.mark.parametrize("width", [390, 768, 1280])
@@ -1990,3 +1990,69 @@ def test_rooms_toggle_and_mobile_navigation(page: Page, static_origin: str):
     page.locator("[data-room='1']").click(timeout=4000)
     expect(page.locator("#room-posts")).to_be_visible()
     expect(page.locator("#room-posts")).to_contain_text("msg1")
+
+
+def test_room_retry_history_and_reconcile(page: Page, static_origin: str):
+    install_badge_reader_bootstrap(page)
+    rooms = [
+        dict(id=i, name=f"Room {i}", platform="xueqiu", subscribed=True, post_id=103-i, preview=f"preview{i}")
+        for i in (1, 2)
+    ]
+    page.route("**/api/rooms?*", lambda r: r.fulfill(json=[] if "since_id" in r.request.url else rooms))
+    attempts = []
+
+    def posts(route):
+        attempts.append(route.request.url)
+        if len(attempts) == 1:
+            route.fulfill(status=503, json={})
+            return
+        ids = [1] if "before_id=2" in route.request.url else range(101, 1, -1)
+        route.fulfill(json=[
+            dict(id=i, kol_id=2, kol_name="Room 2", platform="xueqiu",
+                 published_at="2026-01-02", content=f"message-{i}!") for i in ids
+        ])
+
+    page.route("**/api/kols/1/posts?*", lambda r: r.fulfill(json=[]))
+    page.route("**/api/kols/2/posts?*", posts)
+    page.goto(static_origin)
+    page.evaluate("go('rooms')")
+    page.locator("[data-room='2']").click()
+    feed = page.locator("#room-posts")
+    expect(feed).to_contain_text("加载失败")
+    push = """navigator.serviceWorker.dispatchEvent(
+        new MessageEvent('message', {data: {type: 'vpush-update'}}))"""
+    page.evaluate(push)
+    expect(feed).to_contain_text("message-101!")
+    expect(page.locator("#room-name")).to_have_text("Room 2")
+    feed.evaluate("el => el.scrollTop = 0")
+    expect(feed).to_contain_text("message-1!")
+    assert "before_time=2026-01-02" in attempts[-1]
+    expect(feed.locator("[data-older]")).to_have_count(0)
+    rooms.clear()
+    page.evaluate("() => { const now = Date.now(); Date.now = () => now + 301000; }")
+    page.evaluate(push)
+    expect(page.locator("[data-room]")).to_have_count(0)
+    expect(feed).to_be_empty()
+
+
+def test_database_stream_export(page: Page, static_origin: str):
+    install_badge_reader_bootstrap(page)
+    page.route("**/api/admin/database", lambda r: r.fulfill(json={"files": {}, "tables": [], "kols": []}))
+    page.route("**/api/admin/database/export", lambda r: r.fulfill(body=b"test-stream"))
+    page.add_init_script("""window.showSaveFilePicker = async () => ({
+        createWritable: async () => new WritableStream({
+            write(chunk) { window.saved = new TextDecoder().decode(chunk); },
+            close() { window.finished = true; }
+        })
+    })""")
+    page.goto(static_origin)
+    page.evaluate("go('admin/ops?tab=database')")
+    page.locator("#db-start").fill("2025-01-01", timeout=5000)
+    page.locator("#db-export").click()
+    page.wait_for_function("window.finished", timeout=5000)
+    assert page.evaluate("window.saved") == "test-stream"
+    page.evaluate("window.showSaveFilePicker = undefined")
+    with page.expect_download(timeout=5000) as download:
+        page.locator("#db-export").click()
+    assert download.value.suggested_filename.endswith(".jsonl.gz")
+    assert download.value.path().read_bytes() == b"test-stream"

@@ -1176,6 +1176,9 @@ def _run_fetch_jobs(jobs, worker):
     for job in jobs:
         queues.setdefault(job[0]["platform"], deque()).append(job)
     ready = deque(queues)
+    started_at = time.monotonic()
+    queued = {platform: len(queue) for platform, queue in queues.items()}
+    last_submit = {}
     running = Counter()
     pending = {}
     capacity = min(8, len(jobs), 2 * len(queues))
@@ -1188,6 +1191,8 @@ def _run_fetch_jobs(jobs, worker):
                 job = queues[platform].popleft()
                 pending[pool.submit(worker, job)] = job[0]
                 running[platform] += 1
+                if not queues[platform]:
+                    last_submit[platform] = time.monotonic()
                 if queues[platform] and running[platform] < 2:
                     ready.append(platform)
             done, _ = wait(pending, return_when=FIRST_COMPLETED)
@@ -1197,6 +1202,12 @@ def _run_fetch_jobs(jobs, worker):
                 if running[platform] == 2 and queues[platform]:
                     ready.append(platform)
                 running[platform] -= 1
+                if not running[platform] and not queues[platform]:
+                    logger.debug(
+                        "采集平台 %s 本轮任务=%d 最长排队=%.3fs 总耗时=%.3fs",
+                        platform, queued[platform], last_submit[platform] - started_at,
+                        time.monotonic() - started_at,
+                    )
                 yield kol, future
 
 
@@ -2466,10 +2477,6 @@ class Scheduler:
         self.retry_queue = PushRetryQueue()
         self._stop = asyncio.Event()
         self._last_cleanup = 0.0
-        # 0 so the first scheduler tick runs extract after a restart.
-        # time.monotonic() here delayed the first batch by a full interval.
-        self._last_report_extract = 0.0
-        self._report_extract_running = False
         self._report_extract_lock = threading.Lock()
         self._last_digest_flush = time.monotonic()
         self._last_xueqiu_probe = time.monotonic()
@@ -3696,17 +3703,6 @@ class Scheduler:
         if done:
             db.set_setting(done_key, str(done_today + done))
         return done
-
-    def _report_extract_due(self, now_mono: float, interval: int) -> bool:
-        """研报提取是否到期：哨兵 0.0（本进程从未跑过）直接算到期。
-
-        不能只比 `now_mono - last > interval`：monotonic 是宿主开机计时，
-        宿主刚重启（uptime < interval）时会把首轮提取白等最多一小时。
-        """
-        return (
-            self._last_report_extract == 0.0
-            or now_mono - self._last_report_extract > interval
-        )
 
     def _run_report_extraction_task(self) -> int:
         """研报结构化抽取入口：与 IMA/CICC kick 共用，忙则跳过。"""

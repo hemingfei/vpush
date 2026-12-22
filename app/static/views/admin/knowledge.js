@@ -132,9 +132,12 @@ export function createAdminKnowledgeView(dependencies) {
         s = { ...fallbackStats, ima_collector: authoritativeImaStatus };
         statsLoadError = message;
       } else {
-        const retry = `<div><button type="button" class="btn-normal" onclick="loadAdminKnowledge(${seq})">重试</button></div>`;
+        const retry = `<div><button type="button" class="btn-normal" data-knowledge-retry>重试</button></div>`;
         const body = $("#admin-body");
-        if (body) body.innerHTML = emptyState(message, retry);
+        if (body) {
+          body.innerHTML = emptyState(message, retry);
+          body.querySelector("[data-knowledge-retry]")?.addEventListener("click", () => loadAdminKnowledge(seq));
+        }
         return false;
       }
     }
@@ -178,11 +181,11 @@ export function createAdminKnowledgeView(dependencies) {
     $("#admin-body").innerHTML = `
       <div id="stats-poll-error"></div>
       <div class="knowledge-settings">
-        <div class="ks-tabs" role="tablist" aria-label="研报设置页签" onkeydown="onKnowledgeTabsKey(event)">
-          <button type="button" role="tab" class="ks-tab is-on" data-tab="collect" aria-selected="true" aria-controls="ks-panel-collect" id="ks-tab-collect" onclick="switchKnowledgeSettingsTab(this.dataset.tab)">采集</button>
-          <button type="button" role="tab" class="ks-tab" data-tab="storage" aria-selected="false" aria-controls="ks-panel-storage" id="ks-tab-storage" tabindex="-1" onclick="switchKnowledgeSettingsTab(this.dataset.tab)">存储</button>
-          <button type="button" role="tab" class="ks-tab" data-tab="local" aria-selected="false" aria-controls="ks-panel-local" id="ks-tab-local" tabindex="-1" onclick="switchKnowledgeSettingsTab(this.dataset.tab)">本地库</button>
-          <button type="button" role="tab" class="ks-tab" data-tab="feishu" aria-selected="false" aria-controls="ks-panel-feishu" id="ks-tab-feishu" tabindex="-1" onclick="switchKnowledgeSettingsTab(this.dataset.tab)">飞书文档</button>
+        <div class="ks-tabs" role="tablist" aria-label="研报设置页签">
+          <button type="button" role="tab" class="ks-tab is-on" data-tab="collect" aria-selected="true" aria-controls="ks-panel-collect" id="ks-tab-collect">采集</button>
+          <button type="button" role="tab" class="ks-tab" data-tab="storage" aria-selected="false" aria-controls="ks-panel-storage" id="ks-tab-storage" tabindex="-1">存储</button>
+          <button type="button" role="tab" class="ks-tab" data-tab="local" aria-selected="false" aria-controls="ks-panel-local" id="ks-tab-local" tabindex="-1">本地库</button>
+          <button type="button" role="tab" class="ks-tab" data-tab="feishu" aria-selected="false" aria-controls="ks-panel-feishu" id="ks-tab-feishu" tabindex="-1">飞书文档</button>
         </div>
         <section class="section-panel ks-panel is-on" data-panel="collect" role="tabpanel" id="ks-panel-collect" aria-labelledby="ks-tab-collect">
           <header class="section-head"><div><h2 class="section-title">IMA 文档采集</h2>
@@ -262,11 +265,19 @@ export function createAdminKnowledgeView(dependencies) {
         <div id="local-libs-body"><p class="muted">加载中…</p></div>
       </section>
       </div>`;
+    const tablist = $("#admin-body .ks-tabs");
+    tablist.addEventListener("keydown", onKnowledgeTabsKey);
+    tablist.querySelectorAll(".ks-tab").forEach(button => {
+      button.addEventListener("click", () => switchKnowledgeSettingsTab(button.dataset.tab));
+    });
     renderStatsData(s);
     if (statsLoadError) {
       const error = $("#stats-poll-error");
-      const retry = `<div><button type="button" class="btn-normal" onclick="loadAdminKnowledge(${seq})">重试</button></div>`;
-      if (error) error.innerHTML = `<div class="ima-folder-state ima-folder-error" role="alert">${escapeHtml(statsLoadError)}${retry}</div>`;
+      const retry = `<div><button type="button" class="btn-normal" data-knowledge-retry>重试</button></div>`;
+      if (error) {
+        error.innerHTML = `<div class="ima-folder-state ima-folder-error" role="alert">${escapeHtml(statsLoadError)}${retry}</div>`;
+        error.querySelector("[data-knowledge-retry]").addEventListener("click", () => loadAdminKnowledge(seq));
+      }
     }
     if (collectorDraft) initImaMountState(collectorGroups, true);
     else initImaMountState(pure.groups || [], preserveMountDraftForReload);

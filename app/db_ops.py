@@ -219,7 +219,7 @@ def export(db, args):
     print("exported", count)
 
 
-def prune(db, args, guard=None):
+def prune(db, args, guard=None, progress=None):
     cutoff = midnight(args.before)
     table = args.table
     if table not in LOGS or (args.prompts_only and table != "ai_analysis_logs"):
@@ -259,6 +259,8 @@ def prune(db, args, guard=None):
         if not removed:
             break
         total += removed
+        if progress:
+            progress(total)
     print("prompts cleared" if args.prompts_only else "deleted", total)
     return dict(plan, changed=total)
 

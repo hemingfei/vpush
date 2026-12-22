@@ -552,3 +552,19 @@ def test_database_admin_ops(monkeypatch):
     assert clean().json() == plan
     assert clean(apply=True, expected=plan).json()["changed"] == 1
     assert clean().json()["count"] == 0
+
+    # 第二批失败后，第一批已提交，页面必须说明实际进度和备份。
+    db._conn.executemany(
+        "INSERT INTO error_logs(level,message,created_at) VALUES('ERROR',?,'2024-01-01')",
+        [(str(i),) for i in range(1001)],
+    )
+    db._conn.execute(
+        "CREATE TRIGGER fail_last BEFORE DELETE ON error_logs WHEN OLD.message='1000' "
+        "BEGIN SELECT RAISE(ABORT, 'interrupted'); END"
+    )
+    db._conn.commit()
+    failed = clean(apply=True, expected=clean().json())
+    assert failed.status_code == 503
+    assert "已提交 1000 条" in failed.json()["detail"]
+    assert "备份文件" in failed.json()["detail"]
+    assert clean().json()["count"] == 1

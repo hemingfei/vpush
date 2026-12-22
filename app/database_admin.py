@@ -108,10 +108,19 @@ def register(router, db, require_admin, audit):
         if body.before > datetime.now(db_ops.BJ).date():
             raise HTTPException(422, "截止日期不能晚于今天")
 
+        changed = 0
+        snapshot = None
+
+        def progress(total):
+            nonlocal changed
+            changed = total
+
         def guard(plan):
+            nonlocal snapshot
             if not plan["count"] or plan != body.expected:
                 raise HTTPException(409, "匹配记录已变化，请重新预览")
             path = backup.snapshot(db)
+            snapshot = path.name
             audit(
                 admin,
                 "database_cleanup_start",
@@ -119,8 +128,15 @@ def register(router, db, require_admin, audit):
                 f"before={body.before} prompts_only={body.prompts_only} snapshot={path.name}",
             )
 
-        result = run(lambda conn: db_ops.prune(conn, body, guard), body.apply)
+        try:
+            result = run(lambda conn: db_ops.prune(conn, body, guard, progress), body.apply)
+        except HTTPException as exc:
+            if snapshot is None:
+                raise
+            raise HTTPException(
+                exc.status_code,
+                f"清理中断，已提交 {changed} 条。备份文件 {snapshot}，请重新预览后再试",
+            ) from exc
         if body.apply:
             audit(admin, "database_cleanup_done", body.table, str(result["changed"]))
         return result
-

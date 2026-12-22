@@ -2505,32 +2505,104 @@ function renderRooms(seq) {
       </button>`).join("") || emptyState(q ? "没有匹配的直播间" : all.checked ? "暂无直播间" : "暂无订阅，打开「显示未订阅」浏览其他房间");
   }
 
-  async function select(room, reset) {
+  const pageSize = 100;
+  let messages = [], hasOlder = false, loading = false, retry = false;
+  function page(room, cursor) {
+    const params = new URLSearchParams({ limit: pageSize });
+    if (cursor) {
+      params.set("before_time", cursor.published_at ?? "");
+      params.set("before_id", cursor.id);
+    }
+    return api(`/api/kols/${room.id}/posts?${params}`, { signal: AbortSignal.timeout(20000) });
+  }
+
+  function paint(posts, follow, prepend = false) {
+    const anchor = !follow && [...feed.querySelectorAll(".post-item[data-post-id]")]
+      .find(el => el.getBoundingClientRect().bottom > feed.getBoundingClientRect().top);
+    const top = anchor && anchor.getBoundingClientRect().top;
+    messages = prepend ? messages.concat(posts) : posts;
+    _kolPagePosts = messages;
+    _kolPosts.splice(0, _kolPosts.length, ...messages);
+    const html = (hasOlder ? '<button class="btn-ghost" data-older>加载更早消息</button>' : "") +
+      posts.slice().reverse().map(postCard).join("");
+    if (prepend) {
+      feed.querySelector("[data-older]")?.remove();
+      feed.insertAdjacentHTML("afterbegin", html);
+    } else feed.innerHTML = html || emptyState("暂无消息");
+    const same = anchor && feed.querySelector(`[data-post-id="${anchor.dataset.postId}"]`);
+    if (same) feed.scrollTop += same.getBoundingClientRect().top - top;
+    else if (follow) bottom();
+  }
+
+  async function older() {
+    if (!active || loading || !hasOlder || retry) return;
+    const version = postVersion;
+    loading = true;
+    try {
+      const posts = await page(active, messages.at(-1));
+      if (!valid() || version !== postVersion) return;
+      hasOlder = posts.length === pageSize;
+      paint(posts, false, true);
+    } catch {
+      if (valid() && version === postVersion) flash("历史消息加载失败，请点击重试", "error");
+    } finally {
+      if (version === postVersion) loading = false;
+    }
+  }
+  feed.addEventListener("scroll", () => { if (feed.scrollTop < 60) older(); });
+  feed.addEventListener("click", e => { if (e.target.closest("[data-older]")) older(); });
+
+  async function select(room, reset, reconcile = false) {
     active = room;
     const version = ++postVersion;
+    retry = false;
+    loading = !!room;
     $("#room-name").textContent = room?.name || "选择直播间";
-    if (reset) feed.innerHTML = room ? emptyState("加载中…") : "";
-    if (!room) return;
+    if (reset) {
+      messages = [];
+      hasOlder = false;
+      feed.innerHTML = room ? emptyState("加载中…") : "";
+    }
+    if (!room) {
+      root.classList.remove("reading");
+      return;
+    }
     try {
-      const posts = await api(`/api/kols/${room.id}/posts?limit=100`);
+      const posts = await page(room);
       if (!valid() || version !== postVersion) return;
-      const follow = reset || feed.scrollHeight - feed.clientHeight - feed.scrollTop < 80;
-      const anchor = !follow && [...feed.children].find(el => el.getBoundingClientRect().bottom > feed.getBoundingClientRect().top);
-      const top = anchor && anchor.getBoundingClientRect().top;
-      _kolPagePosts = posts;
-      _kolPosts.splice(0, _kolPosts.length, ...posts);
-      feed.innerHTML = posts.length ? posts.slice().reverse().map(postCard).join("") : emptyState("暂无消息");
-      const same = anchor && feed.querySelector(`[data-post-id="${anchor.dataset.postId}"]`);
-      if (same) feed.scrollTop += same.getBoundingClientRect().top - top;
-      else bottom();
-    } catch (err) {
+      const follow = reset || !messages.length || feed.scrollHeight - feed.clientHeight - feed.scrollTop < 80;
+      // 阅读历史时按原位置补齐，避免新消息挤掉正在阅读的页。
+      let more = posts.length === pageSize;
+      // 增量更新只拼接重叠处之后的旧消息，全量核对时重新检查可见性。
+      while (!follow && more && posts.length <= messages.length) {
+        const tail = posts.at(-1);
+        if (!reconcile) {
+          const overlap = messages.findIndex(p => p.id === tail.id);
+          if (overlap >= 0) {
+            posts.push(...messages.slice(overlap + 1));
+            more = hasOlder;
+            break;
+          }
+        }
+        if (posts.some(p => p.id === messages.at(-1).id)) break;
+        const batch = await page(room, posts.at(-1));
+        if (!valid() || version !== postVersion) return;
+        more = batch.length === pageSize;
+        posts.push(...batch);
+      }
+      hasOlder = more;
+      paint(posts, follow);
+    } catch {
       if (!valid() || version !== postVersion) return;
-      feed.innerHTML = emptyState("加载失败，将自动重试");
-      active = null;
+      retry = true;
+      if (!messages.length) feed.innerHTML = emptyState("加载失败，将自动重试");
+      else flash("更新失败，将自动重试", "error");
+    } finally {
+      if (version === postVersion) loading = false;
     }
   }
 
-  let timer, busy = false, queued = false, initialized = false;
+  let timer, busy = false, queued = false, initialized = false, lastFull = 0;
   const events = new AbortController();
   stopRoomUpdates = () => {
     clearTimeout(timer);
@@ -2545,7 +2617,7 @@ function renderRooms(seq) {
     }
     busy = true;
     queued = false;
-    if (full) initialized = false;
+    if (full || Date.now() - lastFull >= 300000) initialized = false;
     const version = ++listVersion;
     try {
       const params = new URLSearchParams({ include_all: String(all.checked) });
@@ -2554,16 +2626,19 @@ function renderRooms(seq) {
       if (!valid() || version !== listVersion) return;
       let next = updates;
       if (initialized) {
-        if (!updates.length && active) return;
+        if (!updates.length && active && !retry) return;
         const byId = new Map(rooms.map(r => [r.id, r]));
         for (const r of updates) byId.set(r.id, r);
         next = [...byId.values()].sort((a, b) => b.subscribed - a.subscribed ||
           feedPubTimeMs(b) - feedPubTimeMs(a) || b.post_id - a.post_id || a.id - b.id);
       }
+      const reconcile = !initialized;
+      if (reconcile) lastFull = Date.now();
       initialized = true;
       const room = next.find(r => r.id === active?.id) || next[0];
       const reset = active?.id !== room?.id;
-      if (reset || room?.post_id !== active?.post_id) select(room, reset);
+      if (reset || retry || reconcile || room?.post_id !== active?.post_id) select(room, reset, reconcile || retry);
+      else active = room;
       rooms = next;
       draw();
     } catch (err) {
@@ -2586,7 +2661,7 @@ function renderRooms(seq) {
     const room = rooms.find(r => r.id === Number(e.target.closest("[data-room]")?.dataset.room));
     if (!room) return;
     root.classList.add("reading");
-    if (active?.id !== room.id) select(room, true);
+    if (active?.id !== room.id || retry) select(room, true);
     else bottom();
     draw();
   };

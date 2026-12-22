@@ -7434,3 +7434,26 @@ def test_mx_detail_without_msg_stripped_to_none():
     r = client.get(f"/api/posts/{post_id}", headers=user)
     assert r.status_code == 200
     assert r.json()["detail"] is None
+
+
+def test_room_history_publication_cursor():
+    client = make_client()
+    headers = user_headers(client, "historyreader")
+    db = client.app.state.db
+    kid = db.add_kol("xueqiu", "history", "history")
+    url = f"/api/kols/{kid}/posts"
+
+    def post(name, stamp):
+        db.insert_post("xueqiu", kid, name, "", name, "", stamp)
+
+    post("a", "2026-01-02")
+    post("b", "2026-01-02")
+    post("old", "2026-01-01")
+    latest = client.get(url, params={"limit": 1}, headers=headers).json()[0]
+    assert latest["content"] == "b"
+    post("new", "2026-01-03")
+    params = {"before_id": latest["id"]}
+    assert client.get(url, params=params, headers=headers).status_code == 422
+    params["before_time"] = latest["published_at"]
+    rows = client.get(url, params=params, headers=headers).json()
+    assert [r["content"] for r in rows] == ["a", "old"]

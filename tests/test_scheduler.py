@@ -280,30 +280,6 @@ def test_report_extract_skips_missing_file_without_burning(tmp_path, monkeypatch
     assert db.report_extractions_for_keys([(group_id, "ghost")]) == {}
 
 
-def test_report_extract_due_immediately_after_start(tmp_path):
-    db = DB(tmp_path / "extract-start.db")
-    scheduler = Scheduler(
-        db,
-        {},
-        [],
-        SimpleNamespace(),
-        llm_config=SimpleNamespace(api_key="k", api_base="https://example.com/v1", model="m"),
-        ima_archive_file=lambda path: tmp_path / path,
-    )
-    assert scheduler._last_report_extract == 0.0
-    # 0.0 = 从未跑过，重启后首 tick 即 due。原断言 time.monotonic() - 0.0 > interval
-    # 隐含机器开机超过 interval——CI runner 是刚启动的 VM（uptime 可仅几百秒），必挂。
-    # 新口径：due 判断不再依赖 uptime，0.0 恒 due（见 scheduler 主循环 extract_due）
-    interval = int(db.get_setting("report_extract_interval_seconds") or 3600)
-    # 哨兵语义：与宿主 uptime 无关。monotonic 是开机计时，CI/刚重启的宿主上
-    # 可能只有几百秒（< interval），旧写法会让首轮提取被推迟甚至判错。
-    assert scheduler._report_extract_due(0.5, interval) is True
-    assert scheduler._report_extract_due(time.monotonic(), interval) is True
-    # 刚跑过 → 未到期
-    scheduler._last_report_extract = time.monotonic()
-    assert scheduler._report_extract_due(time.monotonic(), interval) is False
-
-
 def test_report_extract_skips_when_lock_held(tmp_path):
     db = DB(tmp_path / "extract-lock.db")
     scheduler = Scheduler(
@@ -4575,7 +4551,6 @@ def test_maintenance_block_does_not_stall_notification(monkeypatch):
         xueqiu_config=SimpleNamespace(cookie=""),
         weibo_config=SimpleNamespace(cookie="", username="", password=""),
     )
-    scheduler._last_report_extract = time.monotonic()
     scheduler._last_ima_digest = time.monotonic()
     started = threading.Event()
     release = threading.Event()
@@ -6097,7 +6072,8 @@ def test_ticker_digest_task_compiles_only_stale(tmp_path, monkeypatch):
     assert len(calls) == 3
 
 
-def test_fetch_platform_fairness():
+def test_fetch_platform_fairness(caplog):
+    caplog.set_level("DEBUG", logger="app.scheduler")
     from app.scheduler import _run_fetch_jobs
 
     # A third slow job must not take a thread while fast jobs are queued.
@@ -6118,6 +6094,8 @@ def test_fetch_platform_fairness():
     for _, future in _run_fetch_jobs(jobs, worker):
         future.result()
     assert sorted(started) == list(range(40))
+    for platform in ("a", "b"):
+        assert f"采集平台 {platform} 本轮任务=20 最长排队=" in caplog.text
 
 
 def test_worker_exception_does_not_discard_round(monkeypatch):
