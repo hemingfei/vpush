@@ -1,5 +1,5 @@
 /* V Push Service Worker —— network-first：静态外壳离线可用，API 永不缓存 */
-const CACHE = "dav-shell-433761f0adec";
+const CACHE = "dav-shell-9db1a6932421";
 const SHELL = [
   "/",
   "/app.0a81b594794d.js",
@@ -28,7 +28,7 @@ const SHELL = [
   "/views/post-card-export.27dbd2f5c5fa.js",
   "/views/push-settings.44b214df22ef.js",
   // asset-modules:end
-  "/style.c02d2ea0ba9c.css",
+  "/style.9a120a14a34b.css",
   "/mx-views.c676e4943480.css",
   "/holdings.7270168e6a4f.css",
   "/mx-kol-holdings.a2574defb0f4.css",
