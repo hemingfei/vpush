@@ -3703,6 +3703,14 @@ def test_live_feed_is_prefetched_and_shares_inflight_request():
     assert "liveWscnRequest(" in _fn_body("prefetchLiveFeed")
 
 
+def test_timeline_pill_hover_preserves_selected_background():
+    css = STYLE_CSS.read_text(encoding="utf-8")
+    assert ".tl-pill.active" not in css
+    assert ".tl-pill:not(.selected):hover" in css
+    for rule in re.findall(r"\.tl-pill:hover\s*\{([^}]*)\}", css):
+        assert "background" not in rule
+
+
 def test_xueqiu_badge_uses_official_mark():
     """雪球角标用官方图，盒尺寸仍走 .pt-icon。"""
     platforms = (APP_JS.parent / "core/platforms.js").read_text()

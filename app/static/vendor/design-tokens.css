@@ -49,19 +49,19 @@
   --color-text-faint: #667080;
   --color-link: #0b6fbd;
 
-  --color-line: rgba(12, 18, 34, 0.1);
-  --color-line-strong: rgba(12, 18, 34, 0.16);
-  --color-line-soft: rgba(12, 18, 34, 0.06);
+  --color-line: rgba(15, 23, 42, 0.075);
+  --color-line-strong: rgba(15, 23, 42, 0.14);
+  --color-line-soft: rgba(15, 23, 42, 0.05);
   --color-line-success: rgba(58, 110, 75, 0.4);
   --color-line-danger: rgba(220, 38, 38, 0.3);
 
-  --color-accent: #1668e0;
-  --color-accent-strong: #1258c4;
-  --color-accent-soft: rgba(22, 119, 255, 0.12);
+  --color-accent: #2563eb;
+  --color-accent-strong: #1d4ed8;
+  --color-accent-soft: rgba(37, 99, 235, 0.1);
   /* 实底白字 ≥4.5:1；浅底蓝字 5.1:1 */
-  --color-accent-text: #1668e0;
+  --color-accent-text: #1d4ed8;
   /* 品牌渐变（logo/头像底）：两端都深过亮蓝，白字全程 ≥4.5:1 */
-  --brand-gradient: linear-gradient(180deg, var(--color-accent), var(--color-accent-strong));
+  --brand-gradient: linear-gradient(135deg, #3b82f6, #1d4ed8);
 
   /* 平台角标统一 Duty Blue；通知渠道仍用品牌色 */
   --color-brand-xueqiu: var(--color-accent-text);
@@ -112,10 +112,19 @@
 
   /* Shadow */
   --shadow-xs: 0 2px 10px rgba(15, 23, 42, 0.04);
-  --shadow-sm: 0 8px 24px rgba(15, 23, 42, 0.06);
-  --shadow-lg: 0 22px 56px rgba(15, 23, 42, 0.1);
-  --shadow-focus-ring: 0 0 0 3px rgba(0, 113, 227, 0.08);
-  --shadow-panel-elevated: 0 12px 30px rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 8px 24px -4px rgba(15, 23, 42, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-lg: 0 24px 56px -12px rgba(15, 23, 42, 0.12);
+  --shadow-focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  --shadow-panel-elevated: 0 10px 28px -8px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-glass-card: 0 4px 20px -6px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-glass-card-hover: 0 10px 28px -8px rgba(15, 23, 42, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --surface-card-bg: rgba(255, 255, 255, 0.88);
+  --surface-card-bg-hover: rgba(255, 255, 255, 0.98);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.14);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.26);
+  --gradient-app-ambient:
+    radial-gradient(720px 300px at 22% 0, rgba(37, 99, 235, 0.075), transparent 68%),
+    radial-gradient(600px 280px at 90% 0, rgba(124, 106, 245, 0.065), transparent 66%);
 
   /* Spacing */
   --space-2: 8px;
@@ -157,37 +166,37 @@
   --color-bg-muted: #1a1e25;
 
   /* surface */
-  --color-surface: #171a20;
-  --color-surface-soft: rgba(23, 26, 32, 0.82);
-  --color-surface-hover: rgba(30, 34, 42, 0.96);
-  --color-surface-panel: rgba(23, 26, 32, 0.95);
-  --color-surface-panel-soft: rgba(23, 26, 32, 0.86);
-  --color-surface-muted: #1c2129;
-  --color-surface-accent: #1a2433;
-  --color-surface-button-active: rgba(26, 30, 38, 0.98);
-  --color-surface-accent-soft: rgba(64, 145, 255, 0.14);
-  --color-surface-row-hover: rgba(30, 34, 42, 0.72);
+  --color-surface: #141721;
+  --color-surface-soft: rgba(20, 23, 33, 0.8);
+  --color-surface-hover: rgba(27, 32, 46, 0.95);
+  --color-surface-panel: rgba(20, 23, 33, 0.92);
+  --color-surface-panel-soft: rgba(20, 23, 33, 0.78);
+  --color-surface-muted: #1b202d;
+  --color-surface-accent: #182338;
+  --color-surface-button-active: rgba(25, 30, 42, 0.98);
+  --color-surface-accent-soft: rgba(59, 130, 246, 0.14);
+  --color-surface-row-hover: rgba(30, 35, 48, 0.65);
 
   /* text */
-  --color-text: #e4e6eb;
-  --color-text-strong: #f2f4f8;
-  --color-text-subtle: #b8bec9;
-  --color-text-muted: #9aa3b2;
-  --color-muted-soft: rgba(154, 163, 178, 0.16);
-  --color-text-faint: #8a93a3;
-  --color-link: #5aa9f0;
+  --color-text: #eef1f7;
+  --color-text-strong: #f8faff;
+  --color-text-subtle: #c2cad9;
+  --color-text-muted: #98a2b6;
+  --color-muted-soft: rgba(148, 163, 184, 0.16);
+  --color-text-faint: #758096;
+  --color-link: #7cb2ff;
 
   /* line */
-  --color-line: rgba(255, 255, 255, 0.1);
-  --color-line-strong: rgba(255, 255, 255, 0.16);
-  --color-line-soft: rgba(255, 255, 255, 0.06);
+  --color-line: rgba(255, 255, 255, 0.075);
+  --color-line-strong: rgba(255, 255, 255, 0.145);
+  --color-line-soft: rgba(255, 255, 255, 0.05);
   --color-line-success: rgba(106, 155, 120, 0.4);
   --color-line-danger: rgba(248, 113, 113, 0.4);
 
   /* accent soft（主色值保持，soft 背景深色化） */
-  --color-accent-soft: rgba(64, 145, 255, 0.16);
-  /* 强调色文字：深底上 #1668e0 对比不足（3.4:1），提亮到 #5a9bf5（6.2:1） */
-  --color-accent-text: #5a9bf5;
+  --color-accent-soft: rgba(59, 130, 246, 0.16);
+  /* 强调色文字：深底提亮，确保高可读对比 */
+  --color-accent-text: #7cb2ff;
   --color-success: #6a9b78;
   --color-success-strong: #82b08e;
   --color-success-soft: rgba(106, 155, 120, 0.18);
@@ -223,12 +232,21 @@
     0 6px 20px -4px rgba(0, 0, 0, 0.4),
     inset 0 1px 0 rgba(255, 255, 255, 0.07);
 
-  /* shadow：深底上加深让卡片浮起 */
-  --shadow-xs: 0 2px 10px rgba(0, 0, 0, 0.4);
-  --shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.5);
-  --shadow-lg: 0 22px 56px rgba(0, 0, 0, 0.6);
-  --shadow-focus-ring: 0 0 0 3px rgba(64, 145, 255, 0.25);
-  --shadow-panel-elevated: 0 12px 30px rgba(0, 0, 0, 0.5);
+  /* shadow：深底上加深让玻璃卡片浮起并带顶部高光描边 */
+  --shadow-xs: 0 2px 10px rgba(0, 0, 0, 0.42);
+  --shadow-sm: 0 8px 26px -6px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-lg: 0 26px 60px -12px rgba(0, 0, 0, 0.68);
+  --shadow-focus-ring: 0 0 0 3px rgba(59, 130, 246, 0.28);
+  --shadow-panel-elevated: 0 12px 32px -10px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow-glass-card: 0 8px 28px -10px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --shadow-glass-card-hover: 0 12px 34px -10px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --surface-card-bg: rgba(20, 23, 33, 0.78);
+  --surface-card-bg-hover: rgba(26, 31, 44, 0.9);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
+  --gradient-app-ambient:
+    radial-gradient(800px 340px at 22% 0, rgba(59, 130, 246, 0.19), transparent 68%),
+    radial-gradient(660px 320px at 90% 0, rgba(124, 106, 245, 0.14), transparent 66%);
 
   --outline-focus: 2px solid rgba(64, 145, 255, 0.4);
 

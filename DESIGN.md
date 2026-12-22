@@ -1,24 +1,24 @@
 ---
 name: V Push
-description: 值班台——灰底白面、1px 描边、克制蓝只标操作与命中
+description: 值班台——深空玻璃面板、1px 描边、克制蓝只标操作与命中
 colors:
-  duty-blue: "#1668e0"
-  duty-blue-strong: "#1258c4"
-  duty-blue-text: "#1668e0"
-  duty-blue-text-on-dark: "#5a9bf5"
+  duty-blue: "#2563eb"
+  duty-blue-strong: "#1d4ed8"
+  duty-blue-text: "#1d4ed8"
+  duty-blue-text-on-dark: "#7cb2ff"
   paper: "#f5f5f7"
   surface: "#ffffff"
   ink: "#1d1d1f"
   ink-strong: "#222c3c"
   ink-muted: "#6e6e73"
   ink-faint: "#667080"
-  line: "rgba(12, 18, 34, 0.1)"
-  line-strong: "rgba(12, 18, 34, 0.16)"
+  line: "rgba(15, 23, 42, 0.075)"
+  line-strong: "rgba(15, 23, 42, 0.14)"
   danger: "#dc2626"
   success: "#3a6e4b"
   night-bg: "#0f1115"
-  night-surface: "#171a20"
-  night-ink: "#e4e6eb"
+  night-surface: "#141721"
+  night-ink: "#eef1f7"
   white: "#ffffff"
   overlay-dark: "rgba(0, 0, 0, 0.55)"
   overlay-light: "rgba(255, 255, 255, 0.14)"
@@ -165,13 +165,13 @@ components:
 
 V Push 是值班台，不是内容社区，也不是营销落地页。界面服务于通知管线：状态当场可见，失败说人话，密度优先于展示。灰底（paper）托住白面（surface），表面用 1px 描边分开，不靠投影堆层级。字用 SF Pro SC / 苹方阅读档。Duty Blue 只标操作与命中。
 
-深色是一等公民，不是换皮彩蛋：同一套角色，只换底、字、线；实底按钮保持同一蓝值，蓝字提亮以保证对比。登录页的径向浅蓝停在登录，不进主壳。
+深色是一等公民，不是换皮彩蛋：同一套角色，只换底、字、线；实底按钮保持同一蓝值，蓝字提亮以保证对比。主内容区顶部允许低透明度蓝紫环境光，侧栏、顶栏和底栏保持不透明。
 
 不做插画、霓虹暗色、装饰渐变铺底、为展示而展开的空白。克制是品牌，不是未完工。
 
 **Key Characteristics:**
 - 值班台气质：可靠、直接、工具感；信息密度优先
-- 默认平面：表面靠描边与色调分层
+- 面板靠描边、顶部高光与柔和阴影分层
 - Duty Blue 稀缺：只服务选中、主操作、焦点
 - 触控一等：控件高度 42–44px，手机浏览器不降级
 - 深色与浅色同构，只换色值不换哲学
@@ -245,9 +245,9 @@ V Push 是值班台，不是内容社区，也不是营销落地页。界面服�
 
 ## Elevation & Depth
 
-默认平面。表面靠 Paper / Surface 色差和 1px 线分层。阴影词库存在，但休息态卡片、侧栏、顶栏、胶囊都不投影。
+主内容区使用 `--gradient-app-ambient`。卡片使用 `--surface-card-bg`、1px 描边和 `--shadow-glass-card`。正文行只保留分隔线，避免叠加阴影或模糊。
 
-阴影只给真正浮起来的层：登录卡、toast、下拉、偶尔的邀请横幅图标。焦点用 2px 实线 + 淡蓝环，不用大投影冒充层次。
+登录卡、toast 和下拉使用更深的浮层阴影。焦点用 2px 实线 + 淡蓝环，不用大投影冒充层次。
 
 ### Shadow Vocabulary
 - **xs** (`0 2px 10px rgba(15, 23, 42, 0.04)`): 浮层轻抬。深色改为更不透明的黑。
@@ -265,13 +265,13 @@ V Push 是值班台，不是内容社区，也不是营销落地页。界面服�
 - 选中态不改变底栏入口尺寸、位置或布局，反馈层不可阻塞点击，重复点击可重新触发反馈。
 
 ### Named Rules
-**The Flat-By-Default Rule.** 休息态平面。阴影只回答「这层浮在上面」。卡片加阴影即违规。
+**悬停反馈** 支持悬停的设备可提亮卡片顶边。列表行只改变底色。
 
 ## Shapes
 
 控件 12px（control），卡片 16px（card），胶囊与头像 999px（pill）。中间档 6 / 10 / 14 / 18 给图标钮、小组件、软角容器。边是 1px 实线，不虚线、不双描、不厚边框当装饰。
 
-选中胶囊变实底，圆角不变。侧栏项圆角同控件，不做成胶囊。
+选中胶囊变实底，圆角不变。侧栏项圆角 10px，不做成胶囊。
 
 ### Named Rules
 **The Quiet Corner Rule.** 卡片偏圆、控件中圆、筛选全圆。不要把三种轮廓用在同一角色上。
@@ -286,7 +286,7 @@ V Push 是值班台，不是内容社区，也不是营销落地页。界面服�
 - **Ghost:** Surface 底 + 强描边，Ink Strong，13px。Hover 加深描边，不填蓝。危险幽灵用 Danger 字与淡红边。
 
 ### Chips
-- **Desktop:** 胶囊，高 44px，Surface + 强描边，13px，图标+短字。
+- **Desktop:** 平台筛选按钮高 36px，圆角 12px，图标配短字。快捷筛选高 38px。选中态使用 `.tl-pill.selected`，悬停和键盘聚焦时保持蓝底白字。
 - **Mobile ≤768px:** 同一套控件收成角标：等宽格、只露图标、圆角改控件档（12px）。筛选/星标同样藏字。
 - **State:** Hover 描边与字变 Duty Blue Text。Selected 实底 Duty Blue、图标反白。
 
@@ -315,9 +315,9 @@ V Push 是值班台，不是内容社区，也不是营销落地页。界面服�
 ## Do's and Don'ts
 
 ### Do:
-- **Do** 用描边和 Paper / Surface 分层，休息态卡片不投影。
+- **Do** 用描边和 Paper / Surface 分层，卡片用轻阴影，壳层保持平面。
 - **Do** 把 Duty Blue 留给选中、主按钮、焦点；平台色只给未选中图标。
-- **Do** 保持控件 42–44px，选中不改尺寸。
+- **Do** 常规控件保持 42–44px，桌面紧凑筛选除外，选中不改尺寸。
 - **Do** 把深色写成同构角色：换值，不换形状或阴影策略。
 - **Do** 让失败、加载、空态当场可见，文案说人话。
 
